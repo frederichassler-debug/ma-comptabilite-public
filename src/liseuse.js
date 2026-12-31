@@ -63,7 +63,7 @@ export function creerLiseuse({ dialogue, racine, infos = () => ({}), notes = () 
       const f = cadre.contentWindow, d = cadre.contentDocument;
       for (const t of ['pointerdown', 'keydown', 'wheel', 'input']) f.addEventListener(t, geste, { capture: true, passive: true });
       f.addEventListener('keydown', (ev) => {
-        if (ev.key !== 'Escape' || L.S.view || ev.target.matches('input, textarea, select') || d.querySelector('#stage.pinning') || d.querySelector('.menu:not([hidden]), .overlay:not([hidden])')) return;
+        if (ev.key !== 'Escape' || L.S.view || ev.target.matches('input, textarea, select') || d.querySelector('#stage.pinning') || d.body.classList.contains('loupe-on') || d.querySelector('.menu:not([hidden]), .overlay:not([hidden])')) return;
         dialogue.close();
       }, true);
       new f.MutationObserver(situer).observe(d.querySelector('#main'), { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
