@@ -1,0 +1,59 @@
+# Reprend tout seul la dernière version de la Liseuse de factures (branche « main » de son dépôt).
+# Rien n'est enregistré si un essai échoue : l'exécution apparaît alors en rouge dans l'onglet « Actions ».
+name: Reprendre la Liseuse
+
+on:
+  schedule:
+    - cron: '17 5,10,15,20 * * *' # heures UTC
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency: reprendre-liseuse
+
+jobs:
+  reprendre:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Reprendre la Liseuse si elle a changé
+        id: reprise
+        run: |
+          git clone --quiet https://github.com/frederichassler-debug/liseuse-de-factures "$RUNNER_TEMP/liseuse"
+          node scripts/reprendre-liseuse.mjs "$RUNNER_TEMP/liseuse"
+          # Un changement qui ne touche que la notice ou les installateurs de la Liseuse ne compte pas.
+          git add -A liseuse liseuse.html src-tauri/src/liseuse.rs
+          if git diff --cached --quiet -- liseuse/src liseuse.html src-tauri/src/liseuse.rs; then
+            echo "Rien de nouveau dans la Liseuse." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "nouveau=oui" >> "$GITHUB_OUTPUT"
+            echo "version=$(node -p "require('./liseuse/origine.json').version")" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Essais et construction de l'interface
+        if: steps.reprise.outputs.nouveau
+        run: |
+          npm ci
+          npm test
+          npm run build
+      - name: Vérifier le code système
+        if: steps.reprise.outputs.nouveau
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq libwebkit2gtk-4.1-dev librsvg2-dev
+          cargo check --locked --manifest-path src-tauri/Cargo.toml
+      - name: Enregistrer
+        if: steps.reprise.outputs.nouveau
+        env:
+          VERSION: ${{ steps.reprise.outputs.version }}
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m "Reprise de la Liseuse $VERSION"
+          git push origin HEAD:main
+          echo "Liseuse $VERSION reprise. Il reste à fabriquer les installateurs." >> "$GITHUB_STEP_SUMMARY"

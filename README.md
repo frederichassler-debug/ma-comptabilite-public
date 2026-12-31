@@ -45,15 +45,19 @@ cd src-tauri && cargo test
 - `src-tauri/` : accès au système, en Rust.
 - `liseuse/`, `liseuse.html` et `src-tauri/src/liseuse.rs` : copie de la Liseuse, **jamais modifiée à la main**. Une amélioration de la Liseuse se fait dans son dépôt. `pont/` et `src/liseuse.js` font le lien.
 
-### Reprendre une nouvelle version de la Liseuse (à faire avant chaque fabrication)
+### Reprendre une nouvelle version de la Liseuse
+
+Automatique : quatre fois par jour, `.github/workflows/reprendre-liseuse.yml` regarde la branche `main` de [la Liseuse](https://github.com/frederichassler-debug/liseuse-de-factures). Si elle a changé, il la reprend, lance les essais, puis enregistre le résultat dans `main`. Si un essai échoue, rien n'est enregistré et l'exécution apparaît en rouge dans l'onglet Actions. Pour ne pas attendre : Actions › Reprendre la Liseuse › Run workflow. Les installateurs restent à lancer ensuite.
+
+À la main :
 
 ```bash
-git clone https://github.com/frederichassler-debug/liseuse ../liseuse   # ou « git fetch origin » si le clone existe
+git clone https://github.com/frederichassler-debug/liseuse-de-factures ../liseuse   # ou « git -C ../liseuse fetch origin » si le clone existe
 node scripts/reprendre-liseuse.mjs ../liseuse
 npm test                 # dit ce qui manque si la Liseuse demande une chose nouvelle au système
 npm run test:interface
 ```
 
-Le script prend la branche « installateurs » la plus récente de la Liseuse (sa dernière version fabriquée) et note son numéro dans `liseuse/origine.json`.
+Le script note la version reprise dans `liseuse/origine.json`.
 
 - **Jamais de vrai relevé ni de vraie facture dans ce dépôt**, même pour un essai : ni montant, ni date, ni nom de fichier recopié d'un vrai document.
