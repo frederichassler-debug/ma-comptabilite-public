@@ -1,6 +1,6 @@
 {
   "name": "ma-comptabilite",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "scripts": {
     "ressources": "node scripts/copier-ressources.mjs",
     "postinstall": "node scripts/copier-ressources.mjs",
