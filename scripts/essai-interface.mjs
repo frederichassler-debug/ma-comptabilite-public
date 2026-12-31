@@ -109,13 +109,13 @@ const page1 = (t) => page.waitForFunction((x) => document.querySelector('#lecteu
 await page.locator('.mois button.releve:not(.manque)').first().click(); await dessinees(1); await page1('doc. 2/4'); await entete(); const un = await titreLu();
 await page.keyboard.press('ArrowRight'); await page1('doc. 3/4'); await entete(un); ok(true, 'liseuse : la flèche passe au relevé suivant, l’en-tête suit');
 await photo('6c-liseuse');
-const boite = async () => { const c = lis.locator('.page-box canvas').first(); await c.waitFor(); return c.boundingBox(); };
+// Taille de la page une fois stable : la capture et le zoom la font redessiner.
+const boite = async () => { for (let avant = '', fois = 0; ;) { const b = await lis.locator('.page-box canvas').first().boundingBox().catch(() => null), t = JSON.stringify(b); fois = b && t === avant ? fois + 1 : 0; if (fois === 4) return b; avant = t; await page.waitForTimeout(100); } };
 { const b = await boite(), x = b.x + b.width / 2, y = b.y + 120, loupe = lis.locator('#loupe');
   await lis.locator('#loupe-btn').click(); await page.mouse.move(x, y); await loupe.waitFor(); ok(true, 'loupe : grossit l’endroit sous la souris');
   await page.keyboard.press('Escape'); await loupe.waitFor({ state: 'hidden' }); ok(await page.locator('#lecteur').isVisible(), 'loupe : Échap la range sans fermer le document');
-  await page.mouse.dblclick(x, y); ok((await boite()).width / b.width > 2.4, 'zoom : le double-clic agrandit');
-  await page.waitForTimeout(800); // la page est redessinée nette
-  await page.mouse.dblclick(x, y); ok(Math.abs((await boite()).width - b.width) < 2, 'zoom : un second double-clic revient à la page entière'); }
+  await page.mouse.dblclick(x, y); const g = await boite(); ok(g.width / b.width > 2.4, `zoom : le double-clic agrandit (${Math.round(b.width)} → ${Math.round(g.width)})`);
+  await page.mouse.dblclick(x, y); const r = await boite(); ok(Math.abs(r.width - b.width) < 2, `zoom : un second double-clic revient à la page entière (${Math.round(r.width)})`); }
 await page.keyboard.press('ArrowLeft'); await page1('doc. 2/4'); await page.waitForFunction((t) => document.querySelector('#lecteur-titre').textContent === t, un); ok(true, 'liseuse : retour au précédent');
 await lis.locator('[data-mode="2"]').click(); await dessinees(2); ok(true, 'liseuse : deux pages côte à côte'); await lis.locator('[data-mode="1"]').click(); await dessinees(1);
 ok(/Décadaire/.test(await lis.locator('.crumb.last').textContent()) && await lis.locator('#add-root').isHidden(), 'liseuse : ouverte sur le dossier du relevé, sans dossier à choisir');
