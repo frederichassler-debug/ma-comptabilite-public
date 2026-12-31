@@ -17,6 +17,8 @@ const ici = path.resolve(import.meta.dirname, '..');
 const { version } = JSON.parse(lire('package.json')), commit = git('rev-parse', ref).trim();
 const marque = path.join(ici, 'liseuse/origine.json');
 const avant = fs.existsSync(marque) ? JSON.parse(fs.readFileSync(marque, 'utf8')) : null;
+// L'ancien dépôt de la Liseuse s'est arrêté : y revenir par erreur ferait perdre des fonctions.
+if (!refDonnee && avant && version.localeCompare(avant.version, 'fr', { numeric: true }) < 0) { console.error(`Refusé : Liseuse ${version}, plus ancienne que la ${avant.version} déjà reprise. Est-ce le bon dépôt (liseuse-de-factures) ?`); process.exit(1); }
 
 // Interface : copie exacte.
 fs.rmSync(path.join(ici, 'liseuse'), { recursive: true, force: true });
