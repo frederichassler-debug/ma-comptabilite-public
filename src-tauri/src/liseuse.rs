@@ -1,4 +1,4 @@
-// Repris de la Liseuse 0.2.2 par scripts/reprendre-liseuse.mjs. Ne pas modifier ici.
+// Repris de la Liseuse 0.2.3 par scripts/reprendre-liseuse.mjs. Ne pas modifier ici.
 //! Côté « système » de la liseuse : parcours des dossiers, liste des PDF,
 //! lecture des fichiers et ouverture dans l'Explorateur ou le Finder.
 //! L'application ne modifie jamais les PDF. Elle peut lancer l'impression des

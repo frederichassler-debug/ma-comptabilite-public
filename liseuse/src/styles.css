@@ -94,11 +94,11 @@ select { font: inherit; padding: 4px 6px; border: 1px solid var(--line); border-
 .cell-head { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--muted); padding: 2px 6px 4px; white-space: nowrap; }
 .cell-head .doc-name { overflow: hidden; text-overflow: ellipsis; font-weight: 600; color: var(--text); }
 .cell-head.first .doc-name::before { content: ''; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--warm); margin-right: 6px; vertical-align: 1px; }
-.page-wrap { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; overflow: auto; position: relative; }
-.fit-width .page-wrap, .page-wrap:has(canvas.big) { align-items: flex-start; }
-.page-wrap canvas { box-shadow: var(--page-shadow); background: #fff; margin: 8px; flex-shrink: 0; }
+.page-wrap { flex: 1; min-height: 0; display: flex; align-items: flex-start; overflow: auto; position: relative; padding: 8px; }
+.fit-width .page-wrap { overflow-y: scroll; }
+.page-wrap canvas { box-shadow: var(--page-shadow); background: #fff; }
 .toast .btn { margin-left: 8px; color: var(--text); }
-.page-note { color: var(--muted); font-size: 13px; padding: 20px; text-align: center; }
+.page-note { margin: auto; color: var(--muted); font-size: 13px; padding: 20px; text-align: center; }
 .page-note.error { color: #b5482c; }
 .empty[hidden] { display: none; }
 .empty { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; color: var(--muted); font-size: 15px; line-height: 1.7; padding: 30px; }
@@ -218,11 +218,12 @@ select { font: inherit; padding: 4px 6px; border: 1px solid var(--line); border-
 .cell-head .mk.todo { color: #2f80c9; font-weight: 600; }
 .cell-head .mk.todo.late { color: #d64545; }
 .cell-head .mk.done { color: #3c9a5f; }
-.page-box { position: relative; display: inline-block; flex-shrink: 0; margin: 8px; }
+.page-box { position: relative; display: inline-block; flex-shrink: 0; margin: auto; } /* « auto » centre la page sans jamais couper ses bords */
+.fit-width .page-box { margin: 0 auto; }
 .page-box canvas { margin: 0; display: block; }
 .postit-flag { position: absolute; top: 14px; right: 18px; z-index: 2; background: #ffe066; color: #6b5600; font-size: 12px; font-weight: 600; padding: 10px 12px 14px; transform: rotate(4deg); box-shadow: 0 3px 8px rgba(0, 0, 0, 0.25); cursor: pointer; }
 .pin { position: absolute; transform: translate(-50%, -50%); width: 22px; height: 22px; border-radius: 50% 50% 50% 0; background: #e07a2e; color: #fff; border: 2px solid #fff; font-size: 11px; font-weight: 700; cursor: pointer; padding: 0; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35); z-index: 2; }
-#stage.pinning .page-box { cursor: crosshair; }
+#stage.pinning .page-box, #stage.pinning .page-box canvas { cursor: crosshair; }
 #stage.pinning .page-box canvas { outline: 2px dashed var(--warm); }
 #mticks { position: absolute; left: 8px; right: 8px; top: 0; height: 6px; pointer-events: none; }
 #mticks b { position: absolute; top: 0; width: 5px; height: 5px; border-radius: 50%; transform: translateX(-50%); }
@@ -243,11 +244,15 @@ select { font: inherit; padding: 4px 6px; border: 1px solid var(--line); border-
 .pin-num { width: 20px; height: 20px; border-radius: 50%; background: #e07a2e; color: #fff; font-size: 11px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
 #notes-pane p { margin: 0; }
 
+#loupe { position: fixed; left: 0; top: 0; width: 280px; height: 280px; border-radius: 50%; border: 3px solid var(--accent); box-shadow: 0 6px 24px rgba(0, 0, 0, 0.45); pointer-events: none; z-index: 5; box-sizing: border-box; }
+#loupe[hidden] { display: none; }
+.loupe-on .page-box canvas { cursor: none; }
+
 #print-area { display: none; }
 @media print {
   @page { size: A4 portrait; margin: 0; }
   html, body { height: auto; overflow: visible; background: #fff; }
-  #app, .menu, .toast, .overlay { display: none !important; }
+  #app, #loupe, .menu, .toast, .overlay { display: none !important; }
   #print-area { display: block; }
   .sheet { width: 210mm; height: 296mm; padding: 7mm; display: flex; align-items: center; justify-content: center; overflow: hidden; break-after: page; page-break-after: always; }
   .sheet:last-child { break-after: auto; page-break-after: auto; }

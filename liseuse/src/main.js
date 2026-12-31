@@ -3,6 +3,7 @@ import workerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url';
 import { api } from './api.js';
 import { shared } from './shared.js';
 import { initMarks, renderMarksSide, updateMarksUI, decorateCell, drawPins, closePopovers, markTicks } from './marks.js';
+import { initLoupe, updateLoupe, toggleLoupe, loupeOn } from './loupe.js';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = workerUrl;
 // Un seul « moteur » pdf.js partagé par tous les documents (sinon un par fichier).
@@ -397,6 +398,11 @@ function renderSpread(dir = 0) {
   }
   if (!S.pages.length) return;
   el.empty.hidden = true;
+  // Endroit regardé dans chaque page : gardé si la page est redessinée, et en largeur d'une page à l'autre.
+  const scrolls = [...el.spread.querySelectorAll('.page-wrap')].map((w) => {
+    const b = w.querySelector('.page-box');
+    return b && S.zoom > 1.01 ? { key: w.dataset.key, x: w.scrollLeft / b.offsetWidth, y: w.scrollTop / b.offsetHeight } : null;
+  });
   el.spread.className = `mode-${S.mode} fit-${S.fit}`;
   el.spread.innerHTML = '';
   if (dir && S.anim) {
@@ -428,9 +434,10 @@ function renderSpread(dir = 0) {
     head.title = doc.path;
     const wrap = document.createElement('div');
     wrap.className = 'page-wrap';
+    wrap.dataset.key = `${doc.path}#${pg.p}`;
     cell.append(head, wrap);
     decorateCell(cell, doc, pg.p);
-    drawPage(wrap, doc, pg.p, gen);
+    drawPage(wrap, doc, pg.p, gen, scrolls[k]);
   }
   updateBasketButtons();
   updateMarksUI({ cells: false });
@@ -439,7 +446,27 @@ function renderSpread(dir = 0) {
   if (ahead) loadDoc(S.docs[ahead.d].path).catch(() => {});
 }
 
-async function drawPage(wrap, doc, pageNum, gen) {
+const MAX_PIXELS = 40e6; // une page très agrandie reste affichable sans saturer la mémoire
+
+/** Dessine une page au zoom demandé et renvoie l'image. */
+async function paintPage({ page, rot, fit, w, h, zoom }) {
+  const ratio = Math.min(window.devicePixelRatio || 1, 3, Math.sqrt(MAX_PIXELS / (w * h * zoom * zoom)));
+  const vp = page.getViewport({ scale: fit * zoom * ratio, rotation: rot });
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.floor(vp.width);
+  canvas.height = Math.floor(vp.height);
+  await page.render({ canvasContext: canvas.getContext('2d'), viewport: vp }).promise;
+  return canvas;
+}
+
+/** Donne à la page sa taille à l'écran pour le zoom courant. */
+function sizeBox(box) {
+  const c = box.querySelector('canvas');
+  c.style.width = `${Math.floor(box.pageInfo.w * S.zoom)}px`;
+  c.style.height = `${Math.floor(box.pageInfo.h * S.zoom)}px`;
+}
+
+async function drawPage(wrap, doc, pageNum, gen, scroll) {
   const note = document.createElement('div');
   note.className = 'page-note';
   note.textContent = doc.cloud ? 'Téléchargement depuis iCloud…' : 'Chargement…';
@@ -454,24 +481,25 @@ async function drawPage(wrap, doc, pageNum, gen) {
     const base = page.getViewport({ scale: 1, rotation: rot });
     const availW = Math.max(50, wrap.clientWidth - 16);
     const availH = Math.max(50, wrap.clientHeight - 16);
-    let scale = S.fit === 'width' ? availW / base.width : Math.min(availW / base.width, availH / base.height);
-    scale *= S.zoom;
-    const vp = page.getViewport({ scale, rotation: rot });
-    const ratio = Math.min(window.devicePixelRatio || 1, 3);
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.floor(vp.width * ratio);
-    canvas.height = Math.floor(vp.height * ratio);
-    canvas.style.width = `${Math.floor(vp.width)}px`;
-    canvas.style.height = `${Math.floor(vp.height)}px`;
-    await page.render({ canvasContext: canvas.getContext('2d'), viewport: vp, transform: ratio !== 1 ? [ratio, 0, 0, ratio, 0, 0] : null }).promise;
+    const fit = S.fit === 'width' ? availW / base.width : Math.min(availW / base.width, availH / base.height);
+    const info = { page, rot, fit, w: base.width * fit, h: base.height * fit, zoom: S.zoom };
+    const canvas = await paintPage(info);
     if (gen !== renderGen) return;
     note.remove();
     // La page est posée dans une « boîte » qui porte aussi les notes épinglées.
     const box = document.createElement('div');
     box.className = 'page-box';
     box.dataset.urot = userRot;
+    box.pageInfo = info;
     box.appendChild(canvas);
     wrap.appendChild(box);
+    sizeBox(box);
+    if (info.zoom !== S.zoom) sharpenSoon(); // zoom changé pendant le dessin
+    if (scroll) {
+      wrap.scrollLeft = scroll.x * box.offsetWidth;
+      if (scroll.key === `${doc.path}#${pageNum}`) wrap.scrollTop = scroll.y * box.offsetHeight;
+    }
+    updateLoupe();
     drawPins(box, doc, pageNum);
   } catch (e) {
     if (gen !== renderGen) return;
@@ -528,9 +556,44 @@ function setMode(m, { remember = true, redraw = true } = {}) {
   if (redraw) goTo(S.index, 0, false);
 }
 
-function setZoom(z) {
-  S.zoom = Math.max(0.4, Math.min(4, z));
-  renderSpread();
+/** Change le zoom en gardant en place le point `at` (souris), ou le milieu de la page. */
+function setZoom(z, at = null) {
+  z = Math.max(0.4, Math.min(4, z));
+  if (z === S.zoom) return;
+  S.zoom = z;
+  // La page change de taille tout de suite, puis elle est redessinée nette.
+  for (const box of el.spread.querySelectorAll('.page-box')) {
+    const wrap = box.parentElement;
+    const w = wrap.getBoundingClientRect();
+    const inside = at && at.x >= w.left && at.x <= w.right && at.y >= w.top && at.y <= w.bottom;
+    const x = inside ? at.x : w.left + w.width / 2, y = inside ? at.y : w.top + w.height / 2;
+    const r = box.getBoundingClientRect();
+    const fx = (x - r.left) / r.width, fy = (y - r.top) / r.height;
+    sizeBox(box);
+    const n = box.getBoundingClientRect();
+    wrap.scrollLeft += n.left + fx * n.width - x;
+    wrap.scrollTop += n.top + fy * n.height - y;
+  }
+  updateLoupe();
+  sharpenSoon();
+}
+
+let sharpenT;
+function sharpenSoon() { clearTimeout(sharpenT); sharpenT = setTimeout(sharpen, 160); }
+
+/** Redessine nettement les pages affichées après un changement de zoom. */
+function sharpen() {
+  for (const box of el.spread.querySelectorAll('.page-box')) {
+    if (box.pageInfo.zoom === S.zoom) continue;
+    const info = { ...box.pageInfo, zoom: S.zoom };
+    paintPage(info).then((canvas) => {
+      if (!box.isConnected || info.zoom !== S.zoom) return;
+      box.querySelector('canvas').replaceWith(canvas);
+      box.pageInfo = info;
+      sizeBox(box);
+      updateLoupe();
+    }).catch(() => { /* l'image précédente reste affichée */ });
+  }
 }
 
 function activePage() {
@@ -1043,7 +1106,15 @@ function bind() {
   // Molette et pavé tactile : tourner les pages (en mode « page entière »).
   let acc = 0, lastTurn = 0;
   el.stage.addEventListener('wheel', (e) => {
-    if (e.ctrlKey || e.metaKey) { e.preventDefault(); setZoom(S.zoom * (e.deltaY < 0 ? 1.1 : 1 / 1.1)); return; }
+    // Ctrl ou Cmd + molette ; un pincement sur le pavé tactile d'un PC arrive aussi ici, par petits pas.
+    if (e.ctrlKey || e.metaKey) {
+      e.preventDefault();
+      setZoom(S.zoom * Math.exp(-Math.max(-10, Math.min(10, e.deltaY)) / 100), { x: e.clientX, y: e.clientY });
+      return;
+    }
+    // Une page plus large que la fenêtre défile aussi de gauche à droite, sans tourner.
+    const wrap = e.target.closest?.('.page-wrap');
+    if (wrap && S.zoom > 1.01 && wrap.scrollWidth > wrap.clientWidth + 1) return;
     if (S.fit === 'width' || S.zoom > 1.01) {
       // On fait défiler la page ; on tourne seulement d'un geste horizontal.
       if (Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return;
@@ -1054,6 +1125,21 @@ function bind() {
     const now = Date.now();
     if (Math.abs(acc) > 60 && now - lastTurn > 280) { step(acc > 0 ? 1 : -1); acc = 0; lastTurn = now; }
   }, { passive: false });
+
+  // Pincement à deux doigts sur le pavé tactile du Mac.
+  let pinchFrom = 1;
+  el.stage.addEventListener('gesturestart', (e) => { e.preventDefault(); pinchFrom = S.zoom; });
+  el.stage.addEventListener('gesturechange', (e) => { e.preventDefault(); setZoom(pinchFrom * e.scale, { x: e.clientX, y: e.clientY }); });
+  el.stage.addEventListener('gestureend', (e) => e.preventDefault());
+
+  // Double-clic : agrandit l'endroit visé, puis revient à la taille normale.
+  el.stage.addEventListener('dblclick', (e) => {
+    if (!e.target.matches('.page-box canvas') || el.stage.classList.contains('pinning')) return;
+    e.preventDefault();
+    setZoom(Math.abs(S.zoom - 1) > 0.01 ? 1 : 2.5, { x: e.clientX, y: e.clientY });
+  });
+  initLoupe($('loupe-btn'));
+  el.stage.addEventListener('scroll', () => updateLoupe(), true);
 
   document.addEventListener('keydown', (e) => {
     // Cmd+P / Ctrl+P : imprime la page affichée (et non la fenêtre entière).
@@ -1072,7 +1158,8 @@ function bind() {
     else if (k === '1' || k === '2' || k === '4') setMode(+k);
     else if (k === '+' || k === '=') setZoom(S.zoom * 1.2);
     else if (k === '-') setZoom(S.zoom / 1.2);
-    else if (k === '0') { S.zoom = 1; renderSpread(); }
+    else if (k === '0') setZoom(1);
+    else if (k === 'l' || k === 'L') toggleLoupe();
     else if (k === 'r' || k === 'R') rotateActive();
     else if (k === 'b' || k === 'B') $('toggle-side').click();
     else if (k === 'f' || k === 'F') api.toggleFullscreen();
@@ -1085,7 +1172,8 @@ function bind() {
     else if (k === 'n' || k === 'N') $('note-btn').click();
     else if (k === 'Escape') {
       const open = !el.menu.hidden || !el.basket.hidden || closePopovers();
-      if (!open && S.view) exitVirtual();
+      if (!open && loupeOn()) toggleLoupe(false);
+      else if (!open && S.view) exitVirtual();
       el.menu.hidden = true; el.basket.hidden = true;
     }
   });
