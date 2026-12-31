@@ -1,0 +1,59 @@
+# Ma Comptabilité
+
+Programme de bureau pour Mac et PC. Cette première étape couvre les trois comptes pro : import des relevés, lecture des factures, rapprochement et liste « À faire ».
+
+## Ce qu'il fait
+
+- **Relevés** : lit les PDF, CSV et OFX du dossier `Banques`. Un PDF n'est importé que si solde de départ + opérations = solde de fin. Un débit de carte différé est remplacé par ses achats quand leur total est exact. Une ligne déjà connue n'est pas comptée deux fois.
+- **Factures** : lit les PDF de `Factures/Pro`, y compris les scans (lecture sur l'ordinateur, sans Internet).
+- **Statuts** : Justifié, À vérifier, Sans justificatif, Ticket perdu, Pas de facture attendue.
+- **Montants différents** : la pièce et la banque sont montrées côte à côte (pourboire probable, montant mal lu) et rien n'est validé sans vous. Un ticket de carte sans aucun paiement passe dans « Tickets à contrôler ».
+- **Rappels de relevés** : 5 jours après la fin de période, puis selon le retard constaté.
+
+- **Activité** : nombre de recettes et total facturé chaque soir, payé remis à jour chaque mois (à encaisser, puis impayé), comparaison avec le même mois de l'année d'avant, absences, prévision, primes de la Sécurité sociale estimées puis reçues. Des totaux seulement, jamais un nom de patient. Pas encore fait : lire les absences dans Google Agenda, comparer avec les relevés bancaires.
+- **Impôts, simulation de la 2035** : range chaque opération pro dans une ligne du formulaire (une réponse vaut pour le même nom), estime l'année entière, applique les déductions du secteur 1 et les amortissements, compare avec les anciennes 2035 lues en PDF. Une estimation, pas une déclaration. Règles dans `src/coeur/fiscal.js`, à revoir à chaque nouveau formulaire.
+
+- **Liseuse** : la Liseuse de factures elle-même, dans le programme (cœurs, collections, post-it, notes, « À traiter », impression de pages choisies). Les repères sont ceux du dossier `Liseuse de factures` d'iCloud Drive, communs avec la Liseuse seule. Ils suivent une facture renommée ou changée de dossier par le programme, et le bac « À traiter » apparaît dans « À faire ».
+
+Le dossier `Banques` est seulement lu. Dans `Factures`, le classement renomme ou copie des fichiers, seulement après votre accord ou, si vous l'avez activé, tout seul pour les pièces sûres. L'original est d'abord mis de côté dans `Originaux à vérifier`, à côté de `Factures`, et chaque classement peut être annulé tant que ses originaux n'ont pas été effacés. Les données ne vont nulle part ailleurs que sur vos ordinateurs et dans votre iCloud Drive.
+
+## Données du programme
+
+Un journal (`journal-*.jsonl`), où l'on ajoute sans jamais effacer, dans le dossier de données local du système :
+`%LOCALAPPDATA%\app.macomptabilite` sur PC, `~/Library/Application Support/app.macomptabilite` sur Mac.
+`lecture.json` est un aide-mémoire qui se refait tout seul.
+
+Partage entre PC et Mac : si le dossier Comptabilité est dans iCloud Drive, chaque journal est aussi copié dans `iCloud Drive/MaCompta-partage`. Chaque ordinateur n'écrit que le sien et lit les autres ; une copie n'est remplacée que par une version qui la prolonge. Le chemin du dossier Comptabilité ne se partage pas.
+
+Pas encore fait : mot de passe et chiffrement, sauvegarde automatique.
+
+## Pour les développeurs
+
+```bash
+npm install
+npm test                  # règles de lecture et de rapprochement
+npm run exemple           # dossier « exemple » de données inventées (demande Playwright)
+npm run dev               # interface dans un navigateur, sur ce dossier
+npm run test:interface    # essai complet, avec npm run dev lancé
+node scripts/essai-activite.mjs   # onglet Activité, avec npm run dev lancé
+node scripts/essai-impots.mjs     # onglet Impôts, avec npm run dev lancé
+npx tauri dev             # vraie application
+cd src-tauri && cargo test
+```
+
+- `src/coeur/` : règles pures, sans écran ni fichier. `src/moteur.js` : parcours des dossiers et journal. `src/main.js` : écrans.
+- `src-tauri/` : accès au système, en Rust.
+- `liseuse/`, `liseuse.html` et `src-tauri/src/liseuse.rs` : copie de la Liseuse, **jamais modifiée à la main**. Une amélioration de la Liseuse se fait dans son dépôt. `pont/` et `src/liseuse.js` font le lien.
+
+### Reprendre une nouvelle version de la Liseuse (à faire avant chaque fabrication)
+
+```bash
+git clone https://github.com/frederichassler-debug/liseuse ../liseuse   # ou « git fetch origin » si le clone existe
+node scripts/reprendre-liseuse.mjs ../liseuse
+npm test                 # dit ce qui manque si la Liseuse demande une chose nouvelle au système
+npm run test:interface
+```
+
+Le script prend la branche « installateurs » la plus récente de la Liseuse (sa dernière version fabriquée) et note son numéro dans `liseuse/origine.json`.
+
+- **Jamais de vrai relevé ni de vraie facture dans ce dépôt**, même pour un essai : ni montant, ni date, ni nom de fichier recopié d'un vrai document.

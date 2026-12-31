@@ -1,0 +1,14 @@
+node_modules/
+dist/
+public/pdfjs/
+public/ocr/
+src-tauri/target/
+src-tauri/gen/
+exemple/
+captures/
+.DS_Store
+# Jamais de vraies données dans le dépôt
+*.pdf
+*.csv
+*.ofx
+*.jsonl

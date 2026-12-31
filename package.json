@@ -1,0 +1,30 @@
+{
+  "name": "ma-comptabilite",
+  "version": "0.2.0",
+  "scripts": {
+    "ressources": "node scripts/copier-ressources.mjs",
+    "postinstall": "node scripts/copier-ressources.mjs",
+    "dev": "vite",
+    "build": "node scripts/copier-ressources.mjs && vite build",
+    "test": "node --test tests/*.test.js",
+    "exemple": "node scripts/exemple.mjs",
+    "test:interface": "node scripts/essai-interface.mjs",
+    "tauri": "tauri"
+  },
+  "dependencies": {
+    "@fontsource/libre-franklin": "^5.3.1",
+    "@fontsource/newsreader": "^5.3.1",
+    "@tauri-apps/api": "^2.13.0",
+    "@tauri-apps/plugin-dialog": "^2.9.0",
+    "@tesseract.js-data/fra": "^1.0.0",
+    "pdfjs-dist": "^5.7.284",
+    "tesseract.js": "^7.0.0"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.13.1",
+    "pdf-lib": "^1.17.1",
+    "vite": "^7.3.8"
+  },
+  "type": "module",
+  "private": true
+}

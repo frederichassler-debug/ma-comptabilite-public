@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="./icone.svg">
+<title>Ma Comptabilité</title>
+<link rel="stylesheet" href="/src/styles.css">
+</head>
+<body>
+<div class="page">
+  <header>
+    <div class="cote" id="etat-gauche"></div>
+    <div class="titre"><h1>Ma Comptabilité</h1><span id="jour"></span></div>
+    <div class="cote droite"><span class="doux nb" id="version"></span><span class="doux" id="maj" aria-live="polite"></span><button type="button" class="btn" data-a="actualiser">Actualiser</button></div>
+  </header>
+  <nav aria-label="Onglets" id="onglets"></nav>
+  <main id="vue" tabindex="-1"></main>
+</div>
+<dialog id="fiche" aria-labelledby="fiche-titre"></dialog>
+<dialog id="lecteur" aria-labelledby="lecteur-titre">
+  <div class="entete-lecteur"><div class="nom-doc"><h2 id="lecteur-titre" class="libelle"></h2><span class="doux" id="lecteur-place"></span></div>
+    <div class="outils"><button type="button" class="btn" data-l="imprimer">Imprimer tout le document</button><button type="button" class="btn fort" data-a="fermer-lecteur">Fermer</button></div></div>
+  <div id="lecteur-notes"></div>
+  <div class="cadre-liseuse"></div>
+</dialog>
+<div id="a-imprimer" aria-hidden="true"></div>
+<div id="message" role="status"></div>
+<script type="module" src="/src/main.js"></script>
+</body>
+</html>

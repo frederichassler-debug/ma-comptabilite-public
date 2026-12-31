@@ -1,0 +1,2 @@
+/* Dans Ma Comptabilité, le dossier de départ est toujours « Comptabilité ». */
+#add-root, .row.root .rm { display: none; }

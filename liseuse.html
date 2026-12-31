@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Liseuse de factures</title>
+    <link rel="stylesheet" href="/liseuse/src/styles.css" />
+    <link rel="stylesheet" href="/pont/style.css" />
+  </head>
+  <body>
+    <div id="app">
+      <aside id="sidebar">
+        <div id="marks" aria-label="Repères"></div>
+        <div class="side-head">
+          <span class="brand">Dossiers</span>
+          <button id="add-root" class="btn small" title="Ajouter un dossier de départ">+ Ajouter</button>
+        </div>
+        <div id="tree" role="tree"></div>
+        <div class="side-foot" id="side-foot"></div>
+      </aside>
+
+      <main id="main">
+        <header id="toolbar">
+          <button id="toggle-side" class="btn icon" title="Afficher ou masquer les dossiers (B)">☰</button>
+          <nav id="crumbs" aria-label="Chemin du dossier"></nav>
+          <div class="spacer"></div>
+          <label class="check" title="Inclure les PDF des sous-dossiers">
+            <input type="checkbox" id="recursive" /> Sous-dossiers
+          </label>
+          <select id="sort" title="Ordre des documents">
+            <option value="date-asc">Date ↑ (ancien → récent)</option>
+            <option value="date-desc">Date ↓ (récent → ancien)</option>
+            <option value="name-asc">Nom A → Z</option>
+            <option value="name-desc">Nom Z → A</option>
+          </select>
+          <div class="seg" role="group" aria-label="Pages affichées">
+            <button class="btn" data-mode="1" title="1 page (touche 1)">1</button>
+            <button class="btn" data-mode="2" title="2 pages (touche 2)">2</button>
+            <button class="btn" data-mode="4" title="4 pages (touche 4)">4</button>
+          </div>
+          <div class="seg" role="group" aria-label="Zoom">
+            <button class="btn" id="zoom-out" title="Zoom arrière (−)">−</button>
+            <button class="btn" id="fit" title="Ajuster : page entière ou largeur (0)">⤢</button>
+            <button class="btn" id="zoom-in" title="Zoom avant (+)">+</button>
+          </div>
+          <button class="btn icon" id="rotate" title="Pivoter la page à l'écran (R)">⟳</button>
+          <div class="seg" role="group" aria-label="Impression">
+            <button class="btn icon" id="print-page" title="Imprimer cette page (P)">🖨</button>
+            <button class="btn icon" id="basket-add" title="Ajouter cette page à la liste à imprimer (A)">＋</button>
+            <button class="btn icon" id="pick-pages" title="Choisir les pages de ce document à imprimer (S)">▦</button>
+            <button class="btn" id="basket-btn" title="Liste des pages à imprimer">À imprimer <span id="basket-count" class="badge">0</span></button>
+          </div>
+          <div class="seg" role="group" aria-label="Repères">
+            <button class="btn icon" id="heart-btn" title="Cœur : ranger cette page dans une collection (H)">♡</button>
+            <button class="btn icon" id="postit-btn" title="Post-it : mettre cette page de côté (J)">🟨</button>
+            <button class="btn icon" id="todo-btn" title="À traiter : action, échéance, statut (T)">📥</button>
+            <button class="btn icon" id="note-btn" title="Note en marge (N)">📝</button>
+          </div>
+          <button class="btn icon" id="open-orig" title="Ouvrir le PDF dans le lecteur habituel">⧉</button>
+          <button class="btn icon" id="reveal" title="Afficher dans l'Explorateur ou le Finder">📁</button>
+          <button class="btn" id="menu-btn" title="Réglages : thème, durée des post-it, synchronisation iCloud">⚙ Réglages</button>
+        </header>
+
+        <section id="stage" tabindex="0" aria-label="Pages">
+          <div id="spread"></div>
+          <div class="edge left" id="edge-left" title="Page précédente"></div>
+          <div class="edge right" id="edge-right" title="Page suivante"></div>
+          <div id="empty" class="empty"></div>
+          <aside id="notes-pane" hidden>
+            <div class="np-head"><b>Note</b><span id="np-page"></span><button class="btn icon" id="np-close" title="Fermer (N)">×</button></div>
+            <textarea id="np-text" placeholder="Note libre sur cette page : « payé le 12/01 », « contesté, voir courrier du 3/02 »…" spellcheck="true"></textarea>
+            <div class="np-pins-head"><b>Notes épinglées</b><button class="btn small" id="np-pin" title="Poser une note à un endroit précis de la page">📍 Épingler</button></div>
+            <ol id="np-pins"></ol>
+            <p id="np-pins-empty" class="small-text">Pour noter quelque chose à côté d'un montant, cliquez sur « Épingler » puis sur la page.</p>
+            <button class="btn small" id="np-clear" title="Effacer la note de cette page et toutes ses notes épinglées">🗑 Effacer la note</button>
+            <p class="small-text">Pour retirer une seule note épinglée : × à droite de son texte ci-dessus. Les notes sont gardées par l'appli (partagées par iCloud), jamais écrites dans le PDF.</p>
+          </aside>
+        </section>
+
+        <footer id="ruler">
+          <button class="btn icon" id="prev-doc" title="Document précédent ([)">⏮</button>
+          <button class="btn icon" id="prev" title="Page précédente (←)">◀</button>
+          <div id="track">
+            <div id="ticks"></div>
+            <div id="mticks"></div>
+            <input type="range" id="slider" min="0" max="0" value="0" aria-label="Position dans le livre" />
+            <div id="tip" hidden></div>
+          </div>
+          <button class="btn icon" id="next" title="Page suivante (→)">▶</button>
+          <button class="btn icon" id="next-doc" title="Document suivant (])">⏭</button>
+          <span id="pos" class="pos"></span>
+        </footer>
+      </main>
+    </div>
+
+    <div id="menu" class="menu" hidden>
+      <label class="check"><input type="checkbox" id="opt-anim" /> Animation de page tournée</label>
+      <label class="check"><input type="checkbox" id="opt-dark" /> Thème sombre</label>
+      <button class="btn" id="opt-full">Plein écran (F)</button>
+      <label>Durée des post-it :
+        <select id="opt-postit">
+          <option value="0">jusqu'à la fermeture</option>
+          <option value="1">1 jour</option>
+          <option value="3">3 jours</option>
+          <option value="7">7 jours</option>
+          <option value="14">14 jours</option>
+          <option value="30">30 jours</option>
+        </select>
+      </label>
+      <hr />
+      <div id="sync-info" class="small-text"></div>
+      <div class="menu-btns">
+        <button class="btn small" id="sync-now">Synchroniser</button>
+        <button class="btn small" id="sync-pick" title="Indiquer à la main où se trouve iCloud Drive">Dossier iCloud…</button>
+        <button class="btn small" id="sync-auto" hidden>Détection automatique</button>
+      </div>
+      <hr />
+      <p class="keys">
+        <b>Raccourcis</b><br />
+        ← → ou Espace : tourner les pages<br />
+        [ ] : document précédent / suivant<br />
+        1 2 4 : pages affichées · + − 0 : zoom<br />
+        R : pivoter · B : dossiers · F : plein écran<br />
+        P : imprimer la page · A : ajouter à la liste à imprimer<br />
+        S : choisir les pages du document à imprimer<br />
+        H : cœur / collections · J : post-it<br />
+        T : à traiter · N : note en marge
+      </p>
+    </div>
+
+    <div id="basket" class="menu basket" hidden>
+      <div class="basket-head"><b>Pages à imprimer</b><span id="basket-sum"></span></div>
+      <ol id="basket-list"></ol>
+      <p id="basket-empty" class="keys">Aucune page pour l'instant. Sur une page, cliquez sur ＋ (ou touche A) pour l'ajouter ici, puis imprimez tout d'un coup.</p>
+      <div class="basket-actions">
+        <button class="btn" id="basket-clear">Vider</button>
+        <button class="btn" id="basket-view" title="Feuilleter seulement ces pages dans la liseuse, avant d'imprimer">👁 Vérifier</button>
+        <button class="btn on" id="basket-print">Imprimer</button>
+      </div>
+      <label class="check small-text"><input type="checkbox" id="basket-autoclear" /> Vider la liste après l'impression</label>
+    </div>
+
+    <div id="picker" class="overlay" hidden>
+      <div class="picker-box" role="dialog" aria-label="Choisir les pages à imprimer">
+        <div class="picker-head">
+          <div><b>Pages à imprimer</b> <span id="picker-doc"></span></div>
+          <button class="btn icon" id="picker-close" title="Fermer (Échap)">×</button>
+        </div>
+        <div class="picker-tools">
+          <button class="btn small" id="picker-all">Toutes</button>
+          <button class="btn small" id="picker-none">Aucune</button>
+          <label>Pages : <input type="text" id="picker-range" placeholder="ex. 1-3, 5" spellcheck="false" /></label>
+          <span id="picker-sum" class="small-text"></span>
+        </div>
+        <div id="picker-grid"></div>
+        <div class="picker-actions">
+          <button class="btn" id="picker-cancel">Annuler</button>
+          <span class="spacer"></span>
+          <button class="btn" id="picker-print">Imprimer maintenant</button>
+          <button class="btn on" id="picker-add">Mettre dans la liste</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="heart-menu" class="menu pop" hidden>
+      <b>Ranger cette page dans…</b>
+      <span id="heart-page" class="small-text"></span>
+      <div id="heart-list"></div>
+      <form id="heart-new" class="inline-form">
+        <input type="text" id="heart-new-name" placeholder="Nouvelle collection (ex. Impôts)" />
+        <button class="btn small">Créer</button>
+      </form>
+      <div class="menu-btns"><button class="btn small" id="heart-none" type="button">Retirer de toutes les collections</button></div>
+    </div>
+
+    <div id="todo-menu" class="menu pop" hidden>
+      <b>À traiter : action attendue</b>
+      <span id="todo-page" class="small-text"></span>
+      <div id="todo-actions" class="chips"></div>
+      <input type="text" id="todo-custom" placeholder="Autre action (ex. envoyer au comptable)" />
+      <label class="inline-form">Échéance : <input type="date" id="todo-due" /> <button class="btn small" id="todo-due-clear" title="Pas d'échéance">×</button></label>
+      <div id="todo-status" class="seg"></div>
+      <div class="menu-btns">
+        <button class="btn small" id="todo-remove">Retirer du bac</button>
+        <span class="spacer"></span>
+        <button class="btn small on" id="todo-ok">OK</button>
+      </div>
+    </div>
+
+    <div id="coll-menu" class="menu pop" hidden>
+      <b id="coll-title">Collection</b>
+      <input type="text" id="coll-name" placeholder="Nom (ex. À payer, Impôts, Garanties)" />
+      <div id="coll-colors" class="chips"></div>
+      <div class="menu-btns">
+        <button class="btn small" id="coll-del">Supprimer</button>
+        <span class="spacer"></span>
+        <button class="btn small" id="coll-cancel">Annuler</button>
+        <button class="btn small on" id="coll-ok">OK</button>
+      </div>
+    </div>
+
+    <div id="pick-hint" class="overlay" hidden>
+      <div class="picker-box hint-box" role="dialog" aria-label="Choisir un dossier">
+        <div class="picker-head"><b>Choisir un dossier de factures</b></div>
+        <div class="hint-body">
+          <p>Dans la fenêtre qui va s'ouvrir, <b>seuls les dossiers sont affichés</b> : vos PDF n'y apparaissent pas, même s'ils sont bien là. C'est normal.</p>
+          <p>Allez jusqu'au dossier voulu (par exemple « Factures » dans iCloud Drive), sélectionnez-le, puis cliquez sur <b>« Sélectionner un dossier »</b> (Windows) ou <b>« Ouvrir »</b> (Mac).</p>
+          <p>La Liseuse vous dira ensuite combien de PDF elle a trouvés, sous-dossiers compris.</p>
+          <label class="check small-text"><input type="checkbox" id="pick-hint-skip" /> Ne plus afficher ce rappel</label>
+        </div>
+        <div class="picker-actions">
+          <span class="spacer"></span>
+          <button class="btn" id="pick-hint-cancel">Annuler</button>
+          <button class="btn on" id="pick-hint-go">Continuer</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="toast" class="toast" hidden></div>
+    <div id="print-area" aria-hidden="true"></div>
+
+    <script type="module" src="/liseuse/src/main.js"></script>
+  </body>
+</html>

@@ -1,0 +1,36 @@
+# Fabrique un installateur, pour un seul type d’ordinateur à la fois.
+# Branche « installateurs-mac » : le Mac. Branche « installateurs-pc » : les PC.
+name: Installateurs
+
+on:
+  push:
+    branches: [installateurs-mac, installateurs-pc]
+
+permissions:
+  contents: write
+
+jobs:
+  fabriquer:
+    strategy:
+      matrix:
+        include: ${{ fromJSON(github.ref_name == 'installateurs-mac' && '[{"machine":"macos-latest","cibles":"aarch64-apple-darwin","args":"--target aarch64-apple-darwin --bundles app"}]' || '[{"machine":"windows-latest","cibles":"","args":"--bundles nsis"}]') }}
+    runs-on: ${{ matrix.machine }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.cibles }}
+      - run: npm ci
+      - run: npm test
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tagName: v__VERSION__
+          releaseName: 'Ma Comptabilité __VERSION__'
+          releaseBody: 'Installateurs pour Windows (.exe) et Mac (.dmg).'
+          releaseDraft: true
+          args: ${{ matrix.args }}
