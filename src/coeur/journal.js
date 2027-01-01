@@ -18,7 +18,7 @@ export function etatInitial() {
   return {
     reglages: { racine: null, debutSuivi: '2026-01-01', rythmes: {} },
     numeros: {}, releves: [], operations: [], decisions: {}, regles: REGLES_DEPART.map((r) => ({ ...r })),
-    reports: {}, recus: {}, alias: {}, classements: [], deplacements: [], laissees: {}, corrections: {}, natures: {}, liens: {}, refus: {},
+    reports: {}, recus: {}, alias: {}, classements: [], deplacements: [], laissees: {}, corrections: {}, natures: {}, liens: {}, refus: {}, jointes: {},
     activite: activiteInitiale(), fiscal: fiscalInitial(), mail: mailInitial(), impression: impressionInitiale(),
   };
 }
@@ -105,6 +105,11 @@ export function appliquer(e, ev) {
       if (ev.reponse) e.liens[ev.ticket] = ev.facture;
       else if (ev.reponse === false) e.refus[`${ev.ticket}|${ev.facture}`] = true;
       break;
+    // Une facture de plus pour un paiement qui a déjà sa pièce : elle l'accompagne, sans compter dans le montant.
+    case 'joindre':
+      if (ev.actif !== false) e.jointes[ev.doc] = ev.op;
+      else if (e.jointes[ev.doc] === ev.op) delete e.jointes[ev.doc];
+      break;
     case 'laisser': e.laissees[ev.doc] = ev.actif !== false; break;
     case 'report': e.reports[ev.compte] = ev.jusquau; break;
     case 'recu': e.recus[`${ev.compte}|${ev.fin}`] = true; break;
@@ -169,6 +174,6 @@ export function soldeCompte(e, id) {
   return r ? { montant: r.soldeFin, date: r.fin } : null;
 }
 
-export function calculer(e, docs) { return rapprocher(e.operations.filter((o) => o.date >= e.reglages.debutSuivi), docs, { decisions: e.decisions, regles: e.regles, alias: e.alias, refus: e.refus }); }
+export function calculer(e, docs) { return rapprocher(e.operations.filter((o) => o.date >= e.reglages.debutSuivi), docs, { decisions: e.decisions, regles: e.regles, alias: e.alias, refus: e.refus, jointes: e.jointes }); }
 
 export { ajouterJours };

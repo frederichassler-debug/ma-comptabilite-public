@@ -267,5 +267,21 @@ ok(/55,20 €, prévue le 12 avril 2026/.test((await page.textContent('#fiche'))
   ok(await f(1).locator('[name=fournisseur]').inputValue() === '' && await f(2).locator('[name=fournisseur]').inputValue() === '', 'magasin inconnu : le nom est demandé');
   await f(1).locator('[name=fournisseur]').fill('Le Hangar à Outils'); await f(1).locator('.fort').click(); await f(1).waitFor({ state: 'detached' });
   ok(await f(2).locator('[name=fournisseur]').inputValue() === 'Le Hangar à Outils' && /Fournisseur à confirmer/.test(await f(2).textContent()), 'nom écrit une fois : proposé pour la pièce suivante, à confirmer'); await photo('9n-fournisseur-retenu'); }
+// Plusieurs factures pour un seul paiement.
+{ fs.copyFileSync('exemple/reparateur.pdf', 'exemple/Comptabilité/Factures/Pro/2026/Divers/reparateur.pdf');
+  await page.click('[data-a=actualiser]'); await page.waitForFunction(() => window.__M.docs.some((d) => d.nom === 'reparateur.pdf')); await calme();
+  const etat = () => page.evaluate(() => { const o = window.__M.e.operations.find((x) => /FOURNITURES CABINET/.test(x.libelle)), s = window.__M.statuts.get(o.id), nom = (id) => window.__M.docsParId.get(id)?.total.montant; return [s.statut, nom(s.doc), (s.jointes ?? []).map(nom)].join(); });
+  const avant = await etat(), fiche = page.locator('#fiche'), attendre = async (v) => { for (let i = 0; i < 50 && await etat() !== v; i++) await page.waitForTimeout(100); return await etat() === v; };
+  await page.click('[data-r=operations]'); await page.click('[data-a=effacer]'); await page.locator('tbody tr', { hasText: 'FOURNITURES CABINET' }).click();
+  const prendre = async () => { await page.fill('#cherche-piece', 'reparateur'); await page.locator('#pieces button', { hasText: 'reparateur' }).click(); };
+  await page.click('#fiche [data-a=choisir][data-joindre]'); await prendre(); await page.click('#fiche [data-a=joindre]'); await page.locator('#jointes').waitFor();
+  ok(avant === 'justifie,5990,' && await attendre('justifie,5990,5200') && /reparateur/.test(await page.textContent('#jointes')), 'deuxième facture jointe au même paiement, la principale ne change pas'); await photo('9o-factures-jointes');
+  await page.click('#jointes [data-a=detacher]'); ok(await attendre('justifie,5990,'), 'facture détachée');
+  await page.locator('#fiche [data-a=choisir]:not([data-joindre])').click(); await prendre(); await page.click('#fiche [data-a=decider][data-joindre]');
+  ok(await attendre('justifie,5200,5990'), 'autre pièce choisie, et l’ancienne jointe en un clic');
+  await page.click('#jointes [data-a=detacher]'); ok(await attendre('justifie,5200,'), 'ancienne pièce détachée');
+  await page.click('#fiche [data-a=choisir][data-joindre]'); await page.fill('#cherche-piece', '59,90'); await page.locator('#pieces button').first().click(); await page.click('#fiche [data-a=joindre]');
+  ok(await attendre('justifie,5990,5200'), 'la facture au montant payé passe devant');
+  await page.locator('#fiche [data-a=decider][data-choix=annuler]').click(); ok(await attendre('justifie,5990,'), '« Annuler ma réponse » détache aussi'); await page.click('#fiche [data-a=fermer]'); await fiche.waitFor({ state: 'hidden' }); }
 ok(!erreurs.length, `aucune erreur ni appel extérieur${erreurs.length ? ` : ${erreurs.join(' | ')}` : ''}`);
 await nav.close();

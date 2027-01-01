@@ -679,3 +679,21 @@ test('facture perso ou de la SCI : nouvelle place, sans jamais prendre un nom ex
   const e = rejouer([{ id: 'a', t: '1', type: 'deplacement', lot: 'l', vers: 'Perso', ops: ['o'], actions: [{ id: 'd', de: 'x', vers: 'y' }] }, { id: 'b', t: '2', type: 'deplacement-annule', lot: 'l' }]);
   assert.equal(e.deplacements[0].annule, true);
 });
+
+test('plusieurs factures pour un même paiement : jointes, jamais comptées ni réclamées ailleurs', () => {
+  const a = op('a', '2026-03-13', 'CB DOMAINE', -8400), b = op('b', '2026-03-14', 'CB ATELIER', -5000);
+  const f = doc('f', 'Domaine', '2026-03-13', 8400), g = doc('g', 'Atelier', '2026-03-14', 5000);
+  const r = rapprocher([a, b], [f, g], { jointes: { g: 'a' } });
+  assert.deepEqual([r.get('a').statut, r.get('a').doc, r.get('a').jointes, r.get('b').statut], ['justifie', 'f', ['g'], 'manquant']);
+  // Choisie comme pièce ailleurs, absente, ou jointe à une opération inconnue : elle n'est pas jointe.
+  const c = rapprocher([a, b], [f, g], { jointes: { g: 'a', z: 'a' }, decisions: { b: { choix: 'piece', doc: 'g' } } });
+  assert.deepEqual([c.get('a').jointes, c.get('b').doc], [undefined, 'g']);
+  assert.equal(rapprocher([a, b], [f, g], { jointes: { g: 'x' } }).get('b').doc, 'g');
+  // Un ticket de carte joint n'attend plus sa facture.
+  const t = { ...doc('t', 'Atelier', '2026-03-14', 5000), ticketCarte: true };
+  assert.deepEqual(ticketsSansFacture([f, t], rapprocher([a], [f, t], { jointes: { t: 'a' } }), { t: 'ticket' }), []);
+  const ev = (id, op, actif) => ({ id, t: id, type: 'joindre', doc: 'g', op, ...(actif === false ? { actif } : {}) });
+  assert.deepEqual(rejouer([ev('1', 'a')]).jointes, { g: 'a' });
+  assert.deepEqual(rejouer([ev('1', 'a'), ev('2', 'b', false)]).jointes, { g: 'a' });
+  assert.deepEqual(rejouer([ev('1', 'a'), ev('2', 'a', false)]).jointes, {});
+});

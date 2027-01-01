@@ -87,7 +87,7 @@ export function proposerClassement({ docs, annee, confirmes = new Set(), dossier
  */
 export function pairesPossibles({ docs, statuts = new Map(), propositions = [], refus = {} }) {
   const proposees = new Map(propositions.map((p) => [p.id, p])), reunis = new Set(), lies = new Set(docs.flatMap((d) => (d.factureLiee ? [d.id, d.factureLiee] : [])));
-  for (const s of statuts.values()) if (s.ticket) { reunis.add(s.ticket); reunis.add(s.doc); }
+  for (const s of statuts.values()) { if (s.ticket) { reunis.add(s.ticket); reunis.add(s.doc); } for (const id of s.jointes ?? []) reunis.add(id); }
   const libre = (d) => d.total && !d.depot && !lies.has(d.id) && !reunis.has(d.id);
   const factures = docs.filter((d) => !d.ticketCarte && libre(d)), out = [];
   for (const ticket of docs.filter((d) => d.ticketCarte && !d.ticketSuffit && libre(d))) for (const facture of factures) {

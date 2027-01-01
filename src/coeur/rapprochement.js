@@ -232,16 +232,24 @@ function comparerPrets(depense, piece) {
 /**
  * operations : lignes bancaires ; docs : pièces analysées ; decisions : vos réponses, par opération.
  * refus : { 'ticket|facture': true }, les pièces que vous avez séparées parce que ce sont deux achats différents.
- * Rend une Map id → { statut, doc, raison, parVous, ticket, ticketSeul }.
+ * jointes : { pièce: opération }, les factures que vous avez ajoutées à un paiement en plus de sa pièce.
+ * Rend une Map id → { statut, doc, raison, parVous, ticket, ticketSeul, jointes }.
  * Une dépense peut avoir deux pièces : la facture (doc) et le ticket de carte du même achat (ticket).
  * ticketSeul : elle n'a que son ticket de carte, sans la facture.
  */
-export function rapprocher(operations, docs, { decisions = {}, regles = REGLES_DEPART, alias = {}, refus = {} } = {}) {
+export function rapprocher(operations, docs, { decisions = {}, regles = REGLES_DEPART, alias = {}, refus = {}, jointes = {} } = {}) {
   // Un échéancier sert à plusieurs dépenses : ce sont ses échéances qui sont prises, une par une.
   const res = new Map(), pris = new Set(), echeancesPrises = new Set(), parId = new Map(docs.map((d) => [d.id, d]));
   const internes = virementsInternes(operations), vous = titulaires(operations, internes);
   const versVous = (op) => { const p = personne(op.libelle); return !!p && vous.some((v) => memePersonne(v, p)); };
   const reste = [], depots = [], choisies = [];
+  // Une facture jointe ne justifie rien d'autre. Choisie ailleurs comme pièce, elle n'est plus jointe.
+  const connues = new Set(operations.map((o) => o.id)), principales = new Set(Object.values(decisions).filter((d) => d?.choix === 'piece').map((d) => d.doc)), ajoutees = new Map();
+  for (const [doc, op] of Object.entries(jointes)) {
+    if (!parId.has(doc) || !connues.has(op) || principales.has(doc)) continue;
+    ajoutees.set(op, [...(ajoutees.get(op) ?? []), doc]);
+    pris.add(doc);
+  }
   for (const op of operations) {
     const dec = decisions[op.id];
     if (dec?.choix === 'piece') {
@@ -315,15 +323,19 @@ export function rapprocher(operations, docs, { decisions = {}, regles = REGLES_D
     res.set(d.op.id, { statut: 'verifier', doc: doc.id, raison: montantsDifferents(doc.total.montant, d.du, true), malLu: true });
   }
   for (const op of reste) if (!res.has(op.id)) res.set(op.id, { statut: 'manquant' });
+  for (const [op, docs] of ajoutees) res.get(op).jointes = docs;
   return res;
 }
+
+/** Toutes les pièces d'une dépense : la principale, son ticket de carte et les factures jointes. */
+export const piecesDe = (s) => [s.doc, s.ticket, ...(s.jointes ?? [])].filter(Boolean);
 
 /**
  * Tickets de carte sans aucun paiement, alors que des achats par carte plus récents sont déjà sur vos relevés :
  * le montant ou la date inscrits sont peut-être faux.
  */
 export function ticketsAControler(docs, statuts, operations) {
-  const pris = new Set([...statuts.values()].flatMap((s) => [s.doc, s.ticket]));
+  const pris = new Set([...statuts.values()].flatMap(piecesDe));
   const dernier = operations.filter((o) => o.montant < 0 && parCarte(o)).map(dateAchat).sort().at(-1);
   const deCarte = (d) => { const noms = normaliser([d.relatif, ...(d.copies ?? [])].join(' ')); return /TICKET CB/.test(noms) && !/TICKET CB (ESPECES|CHEQUE)/.test(noms); };
   return docs.filter((d) => dernier && !pris.has(d.id) && !d.depot && !d.corrige && d.date && d.total?.sur && deCarte(d) && ecartJours(d.date, dernier) >= 5);
@@ -335,7 +347,7 @@ export function ticketsAControler(docs, statuts, operations) {
  */
 export function ticketsSansFacture(docs, statuts, natures = {}) {
   const seuls = new Set(), pris = new Set();
-  for (const s of statuts.values()) { if (s.ticketSeul) seuls.add(s.doc); for (const id of [s.doc, s.ticket]) if (id) pris.add(id); }
+  for (const s of statuts.values()) { if (s.ticketSeul) seuls.add(s.doc); for (const id of piecesDe(s)) pris.add(id); }
   const factures = docs.filter((d) => !d.ticketCarte && !d.depot && !pris.has(d.id) && d.total && d.date);
   const arrivee = (t) => t.total && t.date && factures.some((f) => f.total.montant === t.total.montant && Math.abs(ecartJours(f.date, t.date)) <= 31 && fournisseurReconnu(preparerOperation({ libelle: t.fournisseur ?? '', montant: 0, date: t.date }, {}), preparerPiece(f)));
   return docs.filter((d) => seuls.has(d.id) || (natures[d.id] === 'ticket' && !pris.has(d.id) && !docs.some((f) => f.id === d.factureLiee) && !arrivee(d)));
