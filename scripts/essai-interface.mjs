@@ -260,5 +260,12 @@ ok(/55,20 €, prévue le 12 avril 2026/.test((await page.textContent('#fiche'))
   await page.waitForFunction((id) => window.__M.statuts.get(id).statut === 'justifie', op); ok(/Factures\/Pro\/2026\/Divers\/5f3a\.pdf/.test(surDisque()) && !/Perso\/2026\/5f3a/.test(surDisque()), '« Annuler » la remet à sa place, la dépense est de nouveau justifiée'); ok(await coeurEn('Factures/Pro/2026/Divers/5f3a.pdf'), 'son cœur revient avec elle');
   await ouvrirRecu('5f3a'); await page.click('#lecteur [data-famille=SCI]'); await page.locator('#deplacees .ligne').waitFor(); await relu();
   ok(/Factures\/SCI\/2026\/5f3a\.pdf/.test(surDisque()), 'facture de la SCI : rangée dans son dossier'); }
+// Un nom de fournisseur écrit une fois est proposé pour la pièce suivante du même magasin.
+{ for (const n of [1, 2]) fs.copyFileSync(`exemple/hangar-${n}.pdf`, `exemple/Comptabilité/Factures/Pro/2026/Divers/scan_000${n}.pdf`);
+  await page.click('[data-a=actualiser]'); await page.waitForFunction(() => window.__M.docs.some((d) => d.nom === 'scan_0002.pdf')); await calme(); await page.click('[data-r=classement]');
+  const f = (n) => page.locator('.correction', { hasText: `scan_000${n}.pdf` }); await f(1).waitFor();
+  ok(await f(1).locator('[name=fournisseur]').inputValue() === '' && await f(2).locator('[name=fournisseur]').inputValue() === '', 'magasin inconnu : le nom est demandé');
+  await f(1).locator('[name=fournisseur]').fill('Le Hangar à Outils'); await f(1).locator('.fort').click(); await f(1).waitFor({ state: 'detached' });
+  ok(await f(2).locator('[name=fournisseur]').inputValue() === 'Le Hangar à Outils' && /Fournisseur à confirmer/.test(await f(2).textContent()), 'nom écrit une fois : proposé pour la pièce suivante, à confirmer'); await photo('9n-fournisseur-retenu'); }
 ok(!erreurs.length, `aucune erreur ni appel extérieur${erreurs.length ? ` : ${erreurs.join(' | ')}` : ''}`);
 await nav.close();

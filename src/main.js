@@ -3,7 +3,7 @@ import '@fontsource/libre-franklin/400.css';
 import '@fontsource/libre-franklin/500.css';
 import '@fontsource/libre-franklin/600.css';
 import { api } from './api.js';
-import { M, demarrer, actualiser, noter, surChangement, aujourdhui, relevesEnAttente, relevesNonReconnus, propositions, reprendre, chargerDossiers, anneesClassables, classer, annulerClassement, effacerOriginaux, rangementSeul, placeDansFactures, deplacer, annulerDeplacement, importerReleves, ajouterReleve, aideReleve, surAvancement, geste, chercher2035, mails, telecharges } from './moteur.js';
+import { M, demarrer, actualiser, noter, surChangement, aujourdhui, relevesEnAttente, relevesNonReconnus, propositions, reprendre, chargerDossiers, anneesClassables, classer, annulerClassement, effacerOriginaux, rangementSeul, placeDansFactures, deplacer, annulerDeplacement, importerReleves, ajouterReleve, aideReleve, surAvancement, geste, chercher2035, mails, telecharges, fournisseurRetenu } from './moteur.js';
 import { euros, dateFr, dateCourte, ajouterJours, ecartJours, normaliser, MOIS } from './coeur/texte.js';
 import { STATUTS, MODES, echeanceDe, ticketsAControler, ticketsSansFacture, pourboireProbable, jourOperation, cleLibelle, estVersementEspeces, modePaiement } from './coeur/rapprochement.js';
 import { relevesADemander, relevesParMois, nomPeriode, trousDeSolde } from './coeur/rappels.js';
@@ -225,9 +225,10 @@ const dossierEtNom = (relatif, annee) => { const p = relatif.split(/[\\/]/), nom
 const montantSaisi = (t) => { const n = Number(String(t).replace(/[\s€]/g, '').replace(',', '.')); return n > 0 ? Math.round(n * 100) : null; };
 
 function formulaireCorrection({ id, date, fournisseur, montant }, fichier, doute, boutons = '') {
-  const s = K.saisies[id] ?? {};
+  const s = K.saisies[id] ?? {}, repris = fournisseur ? '' : fournisseurRetenu(M.docsParId.get(id));
+  if (repris && doute === 'Fournisseur inconnu') doute = 'Fournisseur à confirmer';
   return `<form class="correction" data-form="correction" data-doc="${id}"><div class="libelle">${fichier}<br><span class="fort-t" style="color:var(--regler)">${esc(doute)}</span></div>
-    <label>Date<input type="date" name="date" required value="${esc(s.date ?? date ?? '')}"></label><label>Fournisseur<input name="fournisseur" required maxlength="60" value="${esc(s.fournisseur ?? fournisseur ?? '')}"></label><label>Montant<input name="montant" required inputmode="decimal" value="${esc(s.montant ?? (montant ? chercheMontant(montant) : ''))}"></label>
+    <label>Date<input type="date" name="date" required value="${esc(s.date ?? date ?? '')}"></label><label>Fournisseur<input name="fournisseur" required maxlength="60" value="${esc(s.fournisseur ?? (fournisseur || repris))}"></label><label>Montant<input name="montant" required inputmode="decimal" value="${esc(s.montant ?? (montant ? chercheMontant(montant) : ''))}"></label>
     <div class="boutons"><button class="btn fort">C’est bon</button>${boutons}</div></form>`;
 }
 
@@ -235,7 +236,7 @@ const reliee = (id) => { const l = Object.entries(M.e.liens).find((x) => x.inclu
 function formulairePaire({ ticket, facture, fournisseur }) {
   const ligne = (t, d) => `<div><b>${t}</b> : <button type="button" class="lien" data-a="ouvrir" data-chemin="${esc(d.chemin)}">${esc(d.nom)}</button> <span class="doux">${d.date ? dateFr(d.date) : 'date illisible'}</span></div>`;
   return `<form class="correction" data-form="paire" data-doc="${ticket.id}" data-facture="${facture.id}"><div class="libelle"><p class="fort-t nb" style="text-align:left">${euros(ticket.total.montant)}</p>${ligne('Ticket CB', ticket)}${ligne('Facture', facture)}</div>
-    <label>Fournisseur<input name="fournisseur" required maxlength="60" value="${esc(K.saisies[ticket.id]?.fournisseur ?? fournisseur)}"></label>
+    <label>Fournisseur<input name="fournisseur" required maxlength="60" value="${esc(K.saisies[ticket.id]?.fournisseur ?? (fournisseur || fournisseurRetenu(ticket) || fournisseurRetenu(facture)))}"></label>
     <div class="boutons"><button class="btn fort">Oui, ensemble</button>${btn('Non, deux achats différents', 'pas-ensemble', { ticket: ticket.id, facture: facture.id })}</div></form>`;
 }
 

@@ -12,6 +12,7 @@ import { deplacements, familleDe } from './coeur/deplacement.js';
 import { aTelecharger, cleRegle, dateRetenue, dejaLa, destination, peutPrendre, regleMail, reglesActives, sansRecuEnDouble, sujetDeFacture } from './coeur/mails.js';
 import { pairesPossibles, estDepot, proposerClassement } from './coeur/classement.js';
 import { reprendreAncien } from './coeur/impression.js';
+import { fournisseursRetenus } from './coeur/fournisseurs.js';
 
 const VERSION_LECTURE = 2, LECTURE_RELEVES = 2; // à augmenter quand la lecture change, pour tout relire
 
@@ -114,6 +115,7 @@ function recalculer() {
   M.docs = M.docs.filter((d) => !sorties.has(d.id)).map(corriger);
   M.docsParId = new Map(M.docs.map((d) => [d.id, d]));
   M.statuts = calculer(M.e, M.docs);
+  retenus = null;
   M.fournisseurs = fournisseursDesOperations(M.e.operations, M.statuts, M.docs, M.e.alias);
   prevenir();
 }
@@ -312,6 +314,10 @@ export async function chargerDossiers(annee) {
   for (const d of fournisseurs) if (/MENSUEL/.test(normaliser(d.relatif))) out.push(...await lire(d.chemin, d.relatif));
   M.dossiers[annee] = out.map((d) => d.relatif);
 }
+
+let retenus = null;
+/** Nom de fournisseur que vous avez déjà écrit pour le même magasin, ou ''. Calculé seulement quand un écran le demande. */
+export const fournisseurRetenu = (doc) => (retenus ??= fournisseursRetenus(M.docs, M.e.corrections))(doc);
 
 export function propositions(annee) {
   if (!M.dossiers[annee]) return null;
