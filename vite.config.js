@@ -24,7 +24,10 @@ function serveurEssai() {
   };
   const lireSi = (p, defaut) => (fs.existsSync(p) ? fs.readFileSync(p, 'utf8') : defaut);
   const actions = {
-    choisir_dossier: () => racine,
+    choisir_dossier: ({ title }) => (/disque/.test(title) ? path.resolve('exemple/disque') : racine),
+    choisir_pdfs: () => JSON.parse(lireSi('exemple/telecharges.json', '[]')).map((n) => path.resolve('exemple/telechargements', n)),
+    // La vraie sauvegarde est essayée en Rust.
+    sauvegarder: ({ vers }) => { fs.mkdirSync(dedans(vers), { recursive: true }); fs.cpSync(`${racine}/Factures`, `${dedans(vers)}/Sauvegarde Factures`, { recursive: true }); return { copies: 1, deja: 0, echecs: [] }; },
     choisir_releve: () => path.resolve('exemple/a-importer.csv'),
     sous_dossiers: ({ dossier }) => fs.readdirSync(dedans(dossier), { withFileTypes: true }).filter((x) => x.isDirectory()).map((x) => ({ nom: x.name, chemin: path.join(dossier, x.name) })),
     lister: ({ dossier }) => lister(dedans(dossier)),

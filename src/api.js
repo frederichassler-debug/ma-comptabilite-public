@@ -12,7 +12,13 @@ const appel = async (nom, args) => (enTauri ? invoquer(nom, args) : (await essai
 
 export const api = {
   enTauri,
-  choisirDossier: async () => (enTauri ? dialogue.open({ directory: true, title: 'Choisir le dossier Comptabilité' }) : appel('choisir_dossier')),
+  choisirDossier: async (title = 'Choisir le dossier Comptabilité') => (enTauri ? dialogue.open({ directory: true, title }) : appel('choisir_dossier', { title })),
+  async choisirPdfs() {
+    if (!enTauri) return appel('choisir_pdfs');
+    const defaultPath = await import('@tauri-apps/api/path').then((p) => p.downloadDir()).catch(() => undefined);
+    return dialogue.open({ multiple: true, title: 'Choisir des factures en PDF', defaultPath, filters: [{ name: 'PDF', extensions: ['pdf'] }] });
+  },
+  sauvegarder: (racine, vers) => appel('sauvegarder', { racine, vers }),
   choisirReleve: async () => (enTauri ? dialogue.open({ title: 'Choisir un relevé', filters: [{ name: 'Relevés', extensions: ['pdf', 'csv', 'ofx'] }] }) : appel('choisir_releve')),
   sousDossiers: (dossier) => appel('sous_dossiers', { dossier }),
   lister: (dossier) => appel('lister', { dossier }),

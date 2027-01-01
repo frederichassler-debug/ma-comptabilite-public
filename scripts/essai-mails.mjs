@@ -117,6 +117,32 @@ ok(await page.evaluate(() => window.__M.evenements.length) === nb, 'lien en pann
 await page.clock.setFixedTime(new Date('2026-02-03T16:00:00')); await page.click('[data-a=actualiser]'); await page.waitForTimeout(500); await calme();
 ok((await recus()).m10.issue === 'range' && pdfs('Gaz du Port').length === 3, 'lien rétabli : facture rangée toute seule');
 
+// PDF téléchargés à la main : un nouveau, un déjà rangé, et la même facture sous une autre forme.
+fs.mkdirSync('exemple/telechargements', { recursive: true });
+const telecharge = async (nom, b64) => fs.writeFileSync(`exemple/telechargements/${nom}`, Buffer.from(b64, 'base64'));
+await telecharge('mars.pdf', await facture('Gaz du Port', 9, '01/02/2026', '47,60'));
+await telecharge('janvier.pdf', gaz);
+await telecharge('janvier bis.pdf', await facture('Gaz du Port', '5 bis', '12/01/2026', '64,10'));
+fs.writeFileSync('exemple/telecharges.json', JSON.stringify(['mars.pdf', 'janvier.pdf', 'janvier bis.pdf']));
+const avantTel = pdfs('Gaz du Port').length, formTel = (n) => page.locator(`[data-form=tel-ranger][data-n="${n}"]`);
+await page.click('[data-a=tel-choisir]');
+await formTel(2).waitFor();
+ok(await formTel(0).locator('[name=fournisseur]').inputValue() === 'Gaz du Port' && await formTel(0).locator('[name=date]').inputValue() === '2026-02-01', 'PDF téléchargé : fournisseur et date proposés');
+ok(await ligne('janvier.pdf').filter({ hasText: 'Déjà dans votre dossier' }).count() === 1, 'PDF téléchargé déjà rangé : reconnu');
+await photo('4-telecharges');
+await formTel(0).locator('.fort').click();
+await ligne('mars.pdf').filter({ hasText: 'Rangé dans' }).waitFor(); await calme();
+ok(pdfs('Gaz du Port').length === avantTel + 1 && fs.existsSync('exemple/telechargements/mars.pdf'), 'PDF téléchargé : copié dans le dossier, original laissé');
+await formTel(2).locator('.fort').click();
+await page.getByText('Ranger quand même').waitFor(); await calme();
+ok(pdfs('Gaz du Port').length === avantTel + 1, 'même facture sous une autre forme : le programme demande avant');
+fs.rmSync(`${PRO}/Gaz du Port/${pdfs('Gaz du Port').find((f) => f.includes('mars'))}`);
+await page.click('[data-r=classement]');
+await page.click('[data-a=sauvegarder]');
+await page.getByText('Sauvegarde terminée').waitFor();
+ok(fs.existsSync('exemple/disque/Sauvegarde Factures/Pro') && await page.getByText('Dernière sauvegarde complète').count() === 1, 'sauvegarde sur un disque');
+await photo('4-sauvegarde');
+
 await page.click('[data-o=accueil], [data-onglet=accueil]');
 ok(await page.locator('.afaire', { hasText: 'Télécharger 1 facture' }).count() === 1, 'rappel dans À faire');
 await photo('5-accueil');

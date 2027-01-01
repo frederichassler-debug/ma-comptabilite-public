@@ -4,7 +4,7 @@ import { MODES_MAIL, aTelecharger, cleRegle, expediteursInconnus, regleMail } fr
 
 export const BOITES = { gmail: 'Gmail', orange: 'Orange ou Wanadoo' };
 
-export function creerMails({ M, mails, api, noter, rendre, dire, aller, esc, btn, option, pluriel, chemin, aujourdhui }) {
+export function creerMails({ M, mails, api, noter, rendre, dire, aller, esc, btn, option, pluriel, chemin, aujourdhui, ranger }) {
   const S = { ajout: null, adresses: {}, occupe: '', regle: null };
   const m = () => M.e.mail, attente = () => aTelecharger(m(), M.docs);
   const siteDe = (r) => m().regles[r.regle]?.site;
@@ -60,7 +60,7 @@ export function creerMails({ M, mails, api, noter, rendre, dire, aller, esc, btn
   function vue() {
     const pret = mails.boites().length, n = M.mails.attente;
     return `${pret ? `<div class="boutons" style="margin-bottom:16px;align-items:center">${btn(M.mails.enCours ? 'Lecture en cours…' : 'Chercher maintenant', 'mail-relever', {}, true)}${btn('Chercher depuis le début du suivi', 'mail-relever', { tout: 1 })}<span class="doux">${M.mails.le ? `Dernière lecture à ${M.mails.le.getHours()} h ${String(M.mails.le.getMinutes()).padStart(2, '0')}. ` : ''}Le programme regarde seul quand il est ouvert.</span></div>${n ? `<p>${pluriel(n, 'nouveau mail', 'nouveaux mails')} : le programme vérifie d’abord qu’un autre ordinateur ne s’en est pas déjà occupé. Cela prend quelques minutes. « Chercher maintenant » n’attend pas.</p>` : ''}` : ''}
-    <div class="colonnes"><div class="large">${telecharger()}${enPanne()}${recuperees()}${inconnus()}</div><div class="etroite">${connexion()}${regles()}</div></div>`;
+    <div class="colonnes"><div class="large">${telecharger()}${ranger()}${enPanne()}${recuperees()}${inconnus()}</div><div class="etroite">${connexion()}${regles()}</div></div>`;
   }
 
   const actions = {

@@ -3,7 +3,7 @@ import '@fontsource/libre-franklin/400.css';
 import '@fontsource/libre-franklin/500.css';
 import '@fontsource/libre-franklin/600.css';
 import { api } from './api.js';
-import { M, demarrer, actualiser, noter, surChangement, aujourdhui, relevesEnAttente, relevesNonReconnus, propositions, reprendre, chargerDossiers, anneesClassables, classer, annulerClassement, effacerOriginaux, rangementSeul, placeDansFactures, deplacer, annulerDeplacement, importerReleves, ajouterReleve, aideReleve, surAvancement, geste, chercher2035, mails } from './moteur.js';
+import { M, demarrer, actualiser, noter, surChangement, aujourdhui, relevesEnAttente, relevesNonReconnus, propositions, reprendre, chargerDossiers, anneesClassables, classer, annulerClassement, effacerOriginaux, rangementSeul, placeDansFactures, deplacer, annulerDeplacement, importerReleves, ajouterReleve, aideReleve, surAvancement, geste, chercher2035, mails, telecharges } from './moteur.js';
 import { euros, dateFr, dateCourte, ajouterJours, ecartJours, normaliser, MOIS } from './coeur/texte.js';
 import { STATUTS, MODES, echeanceDe, ticketsAControler, ticketsSansFacture, pourboireProbable, jourOperation, cleLibelle, estVersementEspeces, modePaiement } from './coeur/rapprochement.js';
 import { relevesADemander, relevesParMois, nomPeriode, trousDeSolde } from './coeur/rappels.js';
@@ -15,6 +15,7 @@ import { creerActivite } from './activite.js';
 import { creerImpots } from './impots.js';
 import { creerMails } from './mails.js';
 import { creerImpression } from './impression.js';
+import { creerOutils } from './outils.js';
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -255,7 +256,7 @@ function classement() {
   }).join('')}</div>${doutes.length > 40 && !K.tout ? `<div class="boutons">${btn(`Afficher les ${doutes.length}`, 'tout-verifier')}</div>` : ''}` : '<p class="doux">Rien à vérifier.</p>'}${laissees ? `<div class="boutons">${btn(`Revoir ${laissees > 1 ? `les ${laissees} fichiers à ne pas renommer` : 'le fichier à ne pas renommer'}`, 'relaisser')}</div>` : ''}${Object.keys(M.e.refus).length ? `<div class="boutons">${btn('Revoir les pièces que j’ai séparées', 'reunir')}</div>` : ''}</section>
   <section class="bloc" style="margin-bottom:32px"><h2>Prêts à classer : ${pretes.length}</h2>${pretes.length ? `<p class="doux">Rien n’est encore renommé. Les fichiers ne changent qu’avec le bouton ci-dessous.</p><div class="boutons">${btn(M.avancement ? 'Lecture en cours, un instant' : `Classer ${pluriel(cochees.length, 'fichier')}`, 'classer', {}, true).replace('>', M.avancement || !cochees.length ? ' disabled>' : '>')}${btn(cochees.length ? 'Tout décocher' : 'Tout cocher', 'cocher')}</div>
   <div class="tableau"><table><thead><tr><th></th><th>Nom actuel</th><th>Nouveau nom</th></tr></thead><tbody>${pretes.map((p) => `<tr><td><label class="case"><input type="checkbox" data-coche="${p.id}" aria-label="Classer ${esc(p.de)}"${K.decochees.has(p.id) ? '' : ' checked'}></label></td><td class="libelle">${fichier(p, p.de)}</td><td class="libelle">${nouveau(p)}${M.e.corrections[p.id] ? `<br><button type="button" class="lien" data-a="recorriger" data-doc="${p.id}">Revoir ma réponse</button>${reliee(p.id) ? `<br><span class="doux">Avec ${esc(reliee(p.id).nom)}</span>` : M.docsParId.get(p.id)?.ticketCarte ? '<br><span class="doux">Ticket CB</span>' : `<br><button type="button" class="lien" data-a="nature" data-doc="${p.id}" data-nature="ticket">C’est un ticket CB</button>`}` : ''}</td></tr>`).join('')}</tbody></table></div>` : '<p class="doux">Aucun nouveau nom à proposer.</p>'}</section>
-  ${historique()}`;
+  ${historique()}${outils.sauvegarde()}`;
 }
 
 function historique() {
@@ -410,7 +411,11 @@ const impots = creerImpots({ M, nomCompte, noter, rendre: () => rendre(), dire: 
 
 // ---------- Mails ----------
 
-const courrier = creerMails({ aujourdhui,
+const outils = creerOutils({
+  M, telecharges, api, noter, rendre: () => rendre(), dire: (t) => dire(t), esc, btn, pluriel,
+  chemin: (relatif) => { const s = M.racine.factures.includes('\\') ? '\\' : '/'; return [M.racine.factures, ...relatif.split('/')].join(s); },
+});
+const courrier = creerMails({ aujourdhui, ranger: () => outils.ranger(),
   M, mails, api, noter, rendre: () => rendre(), dire: (t) => dire(t), esc, btn, option: (v, t, choisi) => option(v, t, choisi), pluriel,
   aller: () => { V.onglet = 'pro'; V.rubrique = 'mails'; rendre(); scrollTo(0, 0); },
   chemin: (relatif) => { const s = M.racine.factures.includes('\\') ? '\\' : '/'; return [M.racine.factures, ...relatif.split('/')].join(s); },
@@ -508,7 +513,7 @@ const actions = {
   },
 };
 
-Object.assign(actions, activite.actions, impots.actions, courrier.actions, impression.actions);
+Object.assign(actions, activite.actions, impots.actions, courrier.actions, outils.actions, impression.actions);
 /** Lit les dossiers, puis les boîtes mail si c'est l'heure. */
 const passage = async () => { await actualiser(); await mails.relever(); };
 

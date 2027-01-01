@@ -16,6 +16,8 @@ Programme de bureau pour Mac et PC. Cette première étape couvre les trois comp
 - **Mails** (Pro › Mails) : lit une boîte Gmail, et si besoin une boîte Orange ou Wanadoo, puis range dans `Factures/Pro/année/fournisseur` les factures jointes ou en lien direct. Un reçu sans pièce jointe peut devenir un PDF. Une facture à prendre sur un espace client devient un rappel dans « À faire ». Un lien en panne est réessayé plusieurs fois par jour, avec un rappel au bout d'une semaine ; une boîte muette depuis trois jours est signalée. Une facture déjà dans le dossier n'est pas copiée, aucun fichier n'est remplacé, aucun mail n'est modifié ni effacé. Chaque ordinateur où la boîte est connectée la relève ; il attend d'abord les réponses des autres, pour ne pas prendre deux fois le même mail. Les règles (expéditeur, sujet, fournisseur) se créent à l'écran, ou sont reprises une fois de `MaCompta-partage/regles-mail.json`. Aucune n'est dans ce dépôt.
 
 - **Impression** (Pro › Impression) : imprime les nouvelles factures pro pour le classeur, par fournisseur puis par date, une seule fois chacune. Nombre de pages et recto verso réglables par fournisseur ; en recto verso, chaque facture commence sur une nouvelle feuille. Une facture n'est notée « imprimée » qu'après votre réponse, et cette note est partagée entre les ordinateurs. Rappel mensuel, réimpression d'un mois ou d'une facture. Sur un PC qui a l'ancien outil `ImpressionFactures`, sa liste et ses réglages sont repris, sans y toucher.
+- **PDF téléchargés** (Pro › Mails) : vous choisissez les fichiers, le programme propose fournisseur et date, puis les copie dans `Factures/Pro/année/fournisseur`. Une pièce déjà présente est reconnue ; le fichier téléchargé n'est pas touché.
+- **Sauvegarde** (Pro › Classement) : copie `Factures` dans `Sauvegarde Factures` sur le disque choisi. Seuls les fichiers nouveaux ou plus récents sont copiés, chaque copie est relue, rien n'est effacé sur le disque.
 
 - **Liseuse** : la Liseuse de factures elle-même, dans le programme (cœurs, collections, post-it, notes, « À traiter », impression de pages choisies). Les repères sont ceux du dossier `Liseuse de factures` d'iCloud Drive, communs avec la Liseuse seule. Ils suivent une facture renommée ou changée de dossier par le programme, et le bac « À traiter » apparaît dans « À faire ».
 
@@ -29,7 +31,7 @@ Un journal (`journal-*.jsonl`), où l'on ajoute sans jamais effacer, dans le dos
 
 Partage entre PC et Mac : si le dossier Comptabilité est dans iCloud Drive, chaque journal est aussi copié dans `iCloud Drive/MaCompta-partage`. Chaque ordinateur n'écrit que le sien et lit les autres ; une copie n'est remplacée que par une version qui la prolonge. Le chemin du dossier Comptabilité ne se partage pas.
 
-Pas encore fait : mot de passe et chiffrement, sauvegarde automatique.
+Pas encore fait : mot de passe et chiffrement, sauvegarde automatique, sauvegarde des réponses sur disque.
 
 ## Pour les développeurs
 
