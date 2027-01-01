@@ -113,14 +113,32 @@ ok(await page.locator('#vue h2', { hasText: 'À télécharger' }).count() === 0,
 
 const tout = fs.readdirSync('exemple/donnees', { recursive: true }).map((f) => `exemple/donnees/${f}`).filter((f) => fs.statSync(f).isFile()).map((f) => fs.readFileSync(f, 'utf8')).join('') + await page.evaluate(() => JSON.stringify({ ...localStorage }));
 ok(!tout.includes('motsecretinvente'), 'le mot de passe n’est écrit dans aucun fichier');
-await page.evaluate(() => { const l = JSON.parse(JSON.stringify(window.__M.e.reglages)); window.__ici = l.releveur; window.__M.e.reglages.releveur = 'autre-ordinateur'; });
-await page.click('[data-r=factures]'); await page.click('[data-r=mails]');
-ok(await page.locator('[data-a=mail-ici]').count() === 1 && await page.locator('[data-a=mail-relever]').count() === 0, 'un autre ordinateur a pris la main : celui-ci ne lit plus');
-await page.click('[data-a=mail-ici]');
-await page.waitForFunction(() => window.__M.e.reglages.releveur === window.__ici);
-await calme();
+
+// Deux ordinateurs sur la même boîte. L'autre est joué par « exemple/partage.jsonl ».
+const autre = (n, x) => JSON.stringify({ id: `autre-${n}`, t: `2026-02-03T09:0${n}:00.000Z`, ...x }) + '\n';
+const pris = (n, mail, date) => autre(n, { type: 'mail-recu', mail, valeurs: { regle: 'gazduport.test|facture', fournisseur: 'Gaz du Port', date, sujet: 'Votre facture', issue: 'range', doc: `doc-${mail}`, vers: `Pro/2026/Gaz du Port/${mail}.pdf` } });
+const heure = (h) => page.clock.setFixedTime(new Date(`2026-02-03T${h}:00`));
+const passer = async () => { await page.click('[data-a=actualiser]'); await page.waitForTimeout(500); await calme(); };
+const arrives = async (...l) => fs.writeFileSync('exemple/mails.json', JSON.stringify([...mails, ...await Promise.all(l.map(async ([cle, date, prix]) => ({ cle, de: 'factures@gazduport.test', sujet: `Votre facture ${cle}`, date, pieces: [piece(`${cle}.pdf`, await facture('Gaz du Port', cle, date.split('-').reverse().join('/'), prix))] })))]));
+fs.writeFileSync('exemple/partage.jsonl', autre(1, { type: 'reglage', valeurs: { releveur: 'autre-ordinateur' } }));
+await arrives(['hier', '2026-02-02', '11,10'], ['jour', '2026-02-03', '12,20'], ['double', '2026-02-02', '13,30']);
+await heure('10:00'); await passer();
+r = await recus();
+ok(!r.hier && !r.jour && !r.double && /3 nouveaux mails/.test(await page.textContent('#vue')), 'nouveaux mails : d’abord laisser répondre l’autre ordinateur');
+await photo('6-attente');
+fs.appendFileSync('exemple/partage.jsonl', pris(2, 'double', '2026-02-02'));
+await heure('10:06'); await passer();
+r = await recus();
+ok(r.hier?.issue === 'range' && !r.jour, 'autre ordinateur éteint : la facture d’hier est prise au bout de cinq minutes');
+ok(r.double?.doc === 'doc-double' && !pdfs('Gaz du Port').some((f) => f.includes('double')), 'facture déjà prise par l’autre : pas reprise');
+ok(await page.evaluate(() => window.__M.e.reglages.releveur === localStorage.getItem('ordinateur')), 'cet ordinateur passe maintenant en premier');
+await heure('10:12'); await passer();
+ok((await recus()).jour?.issue === 'range' && pdfs('Gaz du Port').length === 4, 'facture du jour prise à la lecture suivante');
+await arrives(['clic', '2026-02-03', '14,40']);
+await chercher();
+ok((await recus()).clic?.issue === 'range', '« Chercher maintenant » n’attend pas');
 await page.click('[data-a=mail-retirer]');
 await page.waitForFunction(() => localStorage.getItem('boites-mail') === '[]');
-ok(pdfs('Gaz du Port').length === 2, 'boîte retirée : les factures restent');
+ok(pdfs('Gaz du Port').length === 5, 'boîte retirée : les factures restent');
 ok(!erreurs.length, `aucune erreur ni appel extérieur ${erreurs.join(' | ')}`);
 await nav.close();

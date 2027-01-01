@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { rejouer } from '../src/coeur/journal.js';
 import { analyserFacture } from '../src/coeur/factures.js';
-import { aTelecharger, cleRegle, dateRetenue, dejaLa, destination, expediteursInconnus, regleMail, reglesActives } from '../src/coeur/mails.js';
+import { aTelecharger, cleRegle, dateRetenue, dejaLa, destination, expediteursInconnus, peutPrendre, regleMail, reglesActives } from '../src/coeur/mails.js';
 
 const etat = (...l) => rejouer(l.map((x, i) => ({ id: `e${i}`, t: `2026-03-01T10:00:00.${String(i).padStart(3, '0')}Z`, ...x }))).mail;
 const doc = (id, fournisseur, date, montant, x = {}) => ({ id, fournisseur, date, total: { montant, sur: true }, ...x });
@@ -66,4 +66,12 @@ test('expéditeurs inconnus : groupés, sans ceux ignorés ou déjà réglés', 
 test('un événement inconnu reste sans effet, comme sur une version plus ancienne', () => {
   const base = rejouer([]), avec = rejouer([{ id: 'z', t: '2026-01-01', type: 'futur-truc', x: 1 }]);
   assert.deepEqual(avec, base);
+});
+
+test('plusieurs ordinateurs : chacun peut prendre un mail, sans se précipiter', () => {
+  const p = (min, x) => peutPrendre({ seul: false, habituel: false, date: '2026-03-02', jour: '2026-03-02', vu: 0, maintenant: min * 60000, ...x });
+  assert.deepEqual([p(0, { seul: true }), p(4, { habituel: true }), p(5, { habituel: true })], [true, false, true]);
+  assert.deepEqual([p(20), p(40), p(4, { date: '2026-03-01' }), p(5, { date: '2026-03-01' })], [false, true, false, true]);
+  const recu = (issue) => ({ type: 'mail-recu', mail: 'a', valeurs: { issue } });
+  assert.equal(etat(recu('attente'), recu('fait'), recu('attente')).recus.a.issue, 'fait');
 });

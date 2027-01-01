@@ -9,7 +9,7 @@ import { appliquer, calculer, compteDuNumero, idReleve, releveConnu, rejouer, tr
 
 import { lire2035 } from './coeur/fiscal.js';
 import { deplacements, familleDe } from './coeur/deplacement.js';
-import { aTelecharger, cleRegle, dateRetenue, dejaLa, destination, regleMail, reglesActives } from './coeur/mails.js';
+import { aTelecharger, cleRegle, dateRetenue, dejaLa, destination, peutPrendre, regleMail, reglesActives } from './coeur/mails.js';
 import { pairesPossibles, estDepot, proposerClassement } from './coeur/classement.js';
 
 const VERSION_LECTURE = 2, LECTURE_RELEVES = 2; // à augmenter quand la lecture change, pour tout relire
@@ -19,7 +19,7 @@ export const M = {
   releves: [], // fichiers de relevés lus : { relatif, chemin, resultats, erreur }
   avancement: null, erreurs: [], maj: null,
   fichiersPro: [], dossiers: {}, // dossiers de Factures › Pro, par année
-  mails: { enCours: false, le: null, erreurs: {}, inconnus: [] }, // dernière lecture des boîtes mail, sur cet ordinateur
+  mails: { enCours: false, le: null, erreurs: {}, inconnus: [], vus: {}, attente: 0 }, // dernière lecture des boîtes mail, sur cet ordinateur
   partage: null, // { dossier, autres, attente, desaccords, le, erreur }, ou null hors d'iCloud Drive
 };
 const abonnes = new Set();
@@ -438,18 +438,17 @@ async function rangerSeul() {
 
 // ---------- Factures reçues par mail ----------
 
-const DEMI_HEURE = 30 * 60000, EN_CLAIR = 'La boîte refuse ce mot de passe.';
+const MINUTE = 60000, EN_CLAIR = 'La boîte refuse ce mot de passe.';
 const octetsDe = (b64) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
 const enBase64 = (o) => { let s = ''; for (let i = 0; i < o.length; i += 8192) s += String.fromCharCode(...o.subarray(i, i + 8192)); return btoa(s); };
 const lireBoites = () => { try { return JSON.parse(localStorage.getItem('boites-mail')) ?? []; } catch { return []; } };
 const garderBoites = (l) => localStorage.setItem('boites-mail', JSON.stringify(l));
 
-/** Une seule machine relève les boîtes : la dernière où l'une d'elles a été connectée. Seules les adresses sont gardées ici ; les mots de passe sont dans le trousseau. */
+/** Chaque ordinateur où une boîte est connectée la relève. « releveur » : le dernier à avoir rangé une facture, qui passe en premier. Seules les adresses sont gardées ici ; les mots de passe sont dans le trousseau. */
 export const mails = {
   boites: lireBoites,
   releveIci: () => M.e.reglages.releveur === cetOrdinateur(),
-  releveAilleurs: () => !!M.e.reglages.releveur && !mails.releveIci(),
-  prendre: () => noter({ type: 'reglage', valeurs: { releveur: cetOrdinateur() } }),
+  async prendre() { if (!mails.releveIci()) await noter({ type: 'reglage', valeurs: { releveur: cetOrdinateur() } }); },
   expliquer: (err) => { const t = String(err?.message ?? err); return t === 'REFUS' ? EN_CLAIR : t; },
   async connecter(boite, adresse, mot) {
     await api.mailConnecter(boite, adresse, mot);
@@ -457,7 +456,6 @@ export const mails = {
     if (avant && avant.adresse !== adresse) await api.mailOublier(boite, avant.adresse).catch(console.error);
     garderBoites([...lireBoites().filter((b) => b.boite !== boite), { boite, adresse }]);
     delete M.mails.erreurs[boite];
-    await mails.prendre();
   },
   async retirer(boite) {
     const b = lireBoites().find((x) => x.boite === boite);
@@ -483,13 +481,14 @@ async function relever({ force = false, tout = false } = {}) {
   if (!M.racine?.factures || !M.maj) return null;
   await reprendreRegles();
   const boites = lireBoites();
-  if (!boites.length || !mails.releveIci() || M.mails.enCours || (!force && M.mails.le && Date.now() - M.mails.le < DEMI_HEURE)) return null;
+  if (!boites.length || M.mails.enCours || (!force && M.mails.le && Date.now() - M.mails.le < (M.mails.attente ? 5 : 15) * MINUTE)) return null;
   M.mails.enCours = true; prevenir();
   const inconnus = [];
-  let ranges = 0;
+  let ranges = 0, attente = 0;
   try {
-    // Le dossier doit être à jour : c'est lui qui dit ce qui est déjà là.
-    if (enCours) await enCours.catch(() => {});
+    // Le dossier et les réponses des autres ordinateurs doivent être à jour : ce sont eux qui disent ce qui est déjà là.
+    if (force) await relireDossiers(); else if (enCours) await enCours.catch(() => {});
+    const seul = force || !M.partage?.autres, habituel = mails.releveIci(), vus = M.mails.vus;
     const jours = tout ? M.e.reglages.debutSuivi : ajouterJours(aujourdhui(), -60);
     const depuis = jours < M.e.reglages.debutSuivi ? M.e.reglages.debutSuivi : jours, connus = new Set(Object.keys(M.e.mail.recus));
     for (const { boite, adresse } of boites) {
@@ -501,13 +500,21 @@ async function relever({ force = false, tout = false } = {}) {
           reste = r.reste && r.courriers.length > 0;
           inconnus.push(...r.inconnus);
           // Un mail qui pose problème n'arrête pas les autres : il sera repris à la prochaine lecture.
-          for (const c of r.courriers) { connus.add(c.cle); try { ranges += await recevoir(c); } catch (err) { rates++; console.error(err); } }
+          for (const c of r.courriers) {
+            connus.add(c.cle);
+            if (M.e.mail.recus[c.cle]) continue;
+            vus[c.cle] ??= Date.now();
+            if (!peutPrendre({ seul, habituel, date: c.date, vu: vus[c.cle], maintenant: Date.now(), jour: aujourdhui() })) { attente++; continue; }
+            try { ranges += await recevoir(c); } catch (err) { rates++; console.error(err); }
+          }
         }
         if (rates) M.mails.erreurs[boite] = `${rates} mail${rates > 1 ? 's n’ont' : ' n’a'} pas pu être rangé${rates > 1 ? 's' : ''}. Le programme réessaiera.`; else delete M.mails.erreurs[boite];
       } catch (err) { M.mails.erreurs[boite] = mails.expliquer(err); console.error(err); }
     }
-    const vus = new Set();
-    M.mails.inconnus = inconnus.filter((x) => { const k = `${x.de}|${x.date}|${x.sujet}`; return !vus.has(k) && vus.add(k); });
+    const cles = new Set();
+    M.mails.inconnus = inconnus.filter((x) => { const k = `${x.de}|${x.date}|${x.sujet}`; return !cles.has(k) && cles.add(k); });
+    M.mails.attente = attente;
+    if (ranges) await mails.prendre();
   } finally { M.mails.enCours = false; M.mails.le = new Date(); prevenir(); }
   if (ranges) await actualiser();
   return ranges;

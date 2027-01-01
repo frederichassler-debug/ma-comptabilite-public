@@ -10,7 +10,7 @@ export function creerMails({ M, mails, api, noter, rendre, dire, aller, esc, btn
   const siteDe = (r) => m().regles[r.regle]?.site;
 
   function connexion() {
-    const boites = mails.boites(), ici = mails.releveIci();
+    const boites = mails.boites();
     const etat = boites.map((b) => {
       const e = M.mails.erreurs[b.boite];
       return `<div class="ligne"><div class="libelle"><b>${BOITES[b.boite]}</b><br><span class="doux">${esc(b.adresse)}</span>${e ? `<br><span class="fort-t" style="color:var(--regler)">${esc(e)}</span>` : ''}</div><div class="boutons">${btn('Changer le mot de passe', 'mail-ajouter', { boite: b.boite })}${btn('Retirer', 'mail-retirer', { boite: b.boite })}</div></div>`;
@@ -19,9 +19,8 @@ export function creerMails({ M, mails, api, noter, rendre, dire, aller, esc, btn
     const k = S.ajout, texte = k === 'gmail'
       ? `<p>Google ne donne pas accès avec votre mot de passe habituel. Il faut en créer un réservé à Ma Comptabilité :</p><ol style="margin:0;padding-left:22px"><li>Ouvrez la page de Google avec le bouton ci-dessous.</li><li>Donnez un nom, par exemple « Ma Comptabilité », puis validez.</li><li>Recopiez ici les 16 lettres affichées.</li></ol><p class="doux">Si Google dit que ce réglage n’est pas disponible, activez d’abord la validation en deux étapes. Vous pourrez supprimer ce mot de passe à tout moment sur la même page.</p><div>${btn('Ouvrir la page de Google', 'mail-google')}</div>`
       : '<p>C’est le mot de passe de votre boîte mail, celui que Thunderbird utilise.</p>';
-    return `<section class="bloc"><h2>Boîtes mail</h2>${boites.length && !ici ? `<p class="alerte">Un autre ordinateur récupère maintenant les factures. Celui-ci ne le fait plus, pour éviter les doublons.</p><div>${btn('Le faire sur cet ordinateur', 'mail-ici')}</div>` : ''}
-      ${!boites.length && mails.releveAilleurs() ? '<p class="alerte">Un autre ordinateur récupère déjà les factures. Si vous ajoutez une boîte ici, celui-ci prendra sa place.</p>' : ''}
-      ${etat ? `<div>${etat}</div>` : '<p>Le programme lit la boîte, et range les factures dans votre dossier Factures. Il ne modifie et n’efface aucun mail. Le mot de passe reste dans le trousseau de cet ordinateur.</p>'}
+    return `<section class="bloc"><h2>Boîtes mail</h2>
+      ${etat ? `<div>${etat}</div>` : '<p>Le programme lit la boîte, et range les factures dans votre dossier Factures. Il ne modifie et n’efface aucun mail. Le mot de passe reste dans le trousseau de cet ordinateur : la boîte se connecte donc sur chacun, et une facture déjà prise par l’un n’est pas reprise par l’autre.</p>'}
       ${k ? `<form class="act" data-form="mail-boite" data-boite="${k}"><h3>${BOITES[k]}</h3>${texte}<label class="champ">Adresse mail<input type="email" name="adresse" required autocomplete="off" value="${esc(S.adresses[k] ?? boites.find((b) => b.boite === k)?.adresse ?? '')}"></label><label class="champ">${k === 'gmail' ? 'Mot de passe d’application (16 lettres)' : 'Mot de passe'}<input type="password" name="mot" required autocomplete="off"></label><div class="boutons"><button class="btn fort"${S.occupe ? ' disabled' : ''}>${S.occupe || 'Connecter'}</button>${btn('Annuler', 'mail-ajouter', { boite: '' })}</div></form>`
     : reste.length ? `<div class="boutons">${reste.map((b) => btn(`Ajouter ${BOITES[b]}`, 'mail-ajouter', { boite: b }, !boites.length && b === 'gmail')).join('')}</div>` : ''}</section>`;
   }
@@ -54,8 +53,8 @@ export function creerMails({ M, mails, api, noter, rendre, dire, aller, esc, btn
   }
 
   function vue() {
-    const pret = mails.boites().length && mails.releveIci();
-    return `${pret ? `<div class="boutons" style="margin-bottom:16px;align-items:center">${btn(M.mails.enCours ? 'Lecture en cours…' : 'Chercher maintenant', 'mail-relever', {}, true)}${btn('Chercher depuis le début du suivi', 'mail-relever', { tout: 1 })}<span class="doux">${M.mails.le ? `Dernière lecture à ${M.mails.le.getHours()} h ${String(M.mails.le.getMinutes()).padStart(2, '0')}. ` : ''}Le programme regarde seul toutes les 30 minutes quand il est ouvert.</span></div>` : ''}
+    const pret = mails.boites().length, n = M.mails.attente;
+    return `${pret ? `<div class="boutons" style="margin-bottom:16px;align-items:center">${btn(M.mails.enCours ? 'Lecture en cours…' : 'Chercher maintenant', 'mail-relever', {}, true)}${btn('Chercher depuis le début du suivi', 'mail-relever', { tout: 1 })}<span class="doux">${M.mails.le ? `Dernière lecture à ${M.mails.le.getHours()} h ${String(M.mails.le.getMinutes()).padStart(2, '0')}. ` : ''}Le programme regarde seul quand il est ouvert.</span></div>${n ? `<p>${pluriel(n, 'nouveau mail', 'nouveaux mails')} : le programme vérifie d’abord qu’un autre ordinateur ne s’en est pas déjà occupé. Cela prend quelques minutes. « Chercher maintenant » n’attend pas.</p>` : ''}` : ''}
     <div class="colonnes"><div class="large">${telecharger()}${recuperees()}${inconnus()}</div><div class="etroite">${connexion()}${regles()}</div></div>`;
   }
 
@@ -64,7 +63,6 @@ export function creerMails({ M, mails, api, noter, rendre, dire, aller, esc, btn
     'mail-ajouter': ({ boite }) => { S.ajout = boite || null; rendre(); document.querySelector('[data-form=mail-boite] [name=adresse]')?.focus(); },
     'mail-google': () => api.ouvrirSite('https://myaccount.google.com/apppasswords'),
     async 'mail-retirer'({ boite }) { await mails.retirer(boite); dire(`${BOITES[boite]} est retirée. Les factures déjà rangées restent.`); rendre(); },
-    async 'mail-ici'() { await mails.prendre(); await mails.relever({ force: true }); },
     async 'mail-relever'({ tout }) { const n = await mails.relever({ force: true, tout: !!tout }); if (n != null) dire(Object.keys(M.mails.erreurs).length ? 'Un problème est indiqué sous la boîte mail.' : n ? `${pluriel(n, 'facture récupérée', 'factures récupérées')}.` : 'Aucune nouvelle facture.'); },
     'mail-site': ({ regle }) => api.ouvrirSite(m().regles[regle].site),
     'mail-fait': ({ mail }) => noter({ type: 'mail-recu', mail, valeurs: { issue: 'fait' } }),

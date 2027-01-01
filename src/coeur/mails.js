@@ -24,7 +24,8 @@ export function appliquerMail(m, ev) {
   switch (ev.type) {
     case 'mail-regle': if (ev.regle) m.regles[ev.cle] = ev.regle; else delete m.regles[ev.cle]; break;
     // issue : 'range' (fichier écrit), 'doublon' (déjà dans le dossier), 'attente' (à télécharger vous-même), 'fait' (c'est réglé).
-    case 'mail-recu': m.recus[ev.mail] = { ...m.recus[ev.mail], ...ev.valeurs }; break;
+    // Deux ordinateurs peuvent avoir lu le même mail : une attente ne remplace jamais une facture déjà réglée.
+    case 'mail-recu': if (ev.valeurs.issue !== 'attente' || !m.recus[ev.mail]) m.recus[ev.mail] = { ...m.recus[ev.mail], ...ev.valeurs }; break;
     case 'mail-ignore': if (ev.actif === false) delete m.ignores[ev.de]; else m.ignores[ev.de] = true; break;
   }
 }
@@ -44,6 +45,14 @@ export function dejaLa({ id, lu, fournisseur, docs, recus }) {
   const pris = new Set(Object.values(recus).map((r) => r.doc).filter(Boolean));
   return docs.find((d) => !pris.has(d.id) && !d.ticketCarte && d.total?.montant === lu.total.montant && d.date && Math.abs(ecartJours(d.date, lu.date)) <= 3 && (normaliser(d.fournisseur) === normaliser(fournisseur) || memeFournisseur(d.fournisseur, fournisseur))) ?? null;
 }
+
+const MINUTE = 60000;
+/**
+ * Plusieurs ordinateurs lisent les mêmes boîtes. Avant de prendre un mail, chacun laisse aux réponses des autres le temps d'arriver par iCloud.
+ * Le dernier à avoir rangé (habituel) prend le premier. Les autres ne prennent vite que les mails d'hier ou d'avant : l'habituel n'était pas allumé.
+ * vu : première fois où cet ordinateur a vu le mail, en millisecondes.
+ */
+export const peutPrendre = ({ seul, habituel, date, vu, maintenant, jour }) => !!seul || maintenant - vu >= (habituel || date < jour ? 5 : 40) * MINUTE;
 
 /** La date de la pièce si elle est plausible pour ce mail, sinon celle du mail. */
 export function dateRetenue(lue, mail) { const n = lue ? ecartJours(lue, mail) : NaN; return n >= -5 && n <= 62 ? lue : mail; }
