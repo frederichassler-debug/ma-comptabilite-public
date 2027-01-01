@@ -1,7 +1,7 @@
 // Chef d'orchestre : parcourt les dossiers, lit ce qui est nouveau, tient le journal et recalcule les statuts.
 import { api } from './api.js';
 import { ouvrirPdf, pagesDeTexte, texteDesPages, lireScan } from './pdf.js';
-import { empreinte, normaliser } from './coeur/texte.js';
+import { ajouterJours, empreinte, normaliser } from './coeur/texte.js';
 import { decoder, lireCsv, lireOfx, lirePdf, anonymiser, carteDifferee } from './coeur/releves.js';
 import { analyserFacture, estTicketDeCarte, fournisseurDe, selonNomClasse } from './coeur/factures.js';
 import { ticketsAControler, fournisseursDesOperations } from './coeur/rapprochement.js';
@@ -9,6 +9,7 @@ import { appliquer, calculer, compteDuNumero, idReleve, releveConnu, rejouer, tr
 
 import { lire2035 } from './coeur/fiscal.js';
 import { deplacements, familleDe } from './coeur/deplacement.js';
+import { aTelecharger, cleRegle, dateRetenue, dejaLa, destination, regleMail, reglesActives } from './coeur/mails.js';
 import { pairesPossibles, estDepot, proposerClassement } from './coeur/classement.js';
 
 const VERSION_LECTURE = 2, LECTURE_RELEVES = 2; // à augmenter quand la lecture change, pour tout relire
@@ -18,6 +19,7 @@ export const M = {
   releves: [], // fichiers de relevés lus : { relatif, chemin, resultats, erreur }
   avancement: null, erreurs: [], maj: null,
   fichiersPro: [], dossiers: {}, // dossiers de Factures › Pro, par année
+  mails: { enCours: false, le: null, erreurs: {}, inconnus: [] }, // dernière lecture des boîtes mail, sur cet ordinateur
   partage: null, // { dossier, autres, attente, desaccords, le, erreur }, ou null hors d'iCloud Drive
 };
 const abonnes = new Set();
@@ -432,6 +434,117 @@ async function rangerSeul() {
     enCours = null; // les nouveaux noms se lisent au passage suivant
     setTimeout(actualiser, 500);
   } catch (err) { M.erreurs.push(`Le rangement automatique n’a pas marché : ${err?.message ?? err}`); }
+}
+
+// ---------- Factures reçues par mail ----------
+
+const DEMI_HEURE = 30 * 60000, EN_CLAIR = 'La boîte refuse ce mot de passe.';
+const octetsDe = (b64) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+const enBase64 = (o) => { let s = ''; for (let i = 0; i < o.length; i += 8192) s += String.fromCharCode(...o.subarray(i, i + 8192)); return btoa(s); };
+const lireBoites = () => { try { return JSON.parse(localStorage.getItem('boites-mail')) ?? []; } catch { return []; } };
+const garderBoites = (l) => localStorage.setItem('boites-mail', JSON.stringify(l));
+
+/** Une seule machine relève les boîtes : la dernière où l'une d'elles a été connectée. Seules les adresses sont gardées ici ; les mots de passe sont dans le trousseau. */
+export const mails = {
+  boites: lireBoites,
+  releveIci: () => M.e.reglages.releveur === cetOrdinateur(),
+  releveAilleurs: () => !!M.e.reglages.releveur && !mails.releveIci(),
+  prendre: () => noter({ type: 'reglage', valeurs: { releveur: cetOrdinateur() } }),
+  expliquer: (err) => { const t = String(err?.message ?? err); return t === 'REFUS' ? EN_CLAIR : t; },
+  async connecter(boite, adresse, mot) {
+    await api.mailConnecter(boite, adresse, mot);
+    const avant = lireBoites().find((b) => b.boite === boite);
+    if (avant && avant.adresse !== adresse) await api.mailOublier(boite, avant.adresse).catch(console.error);
+    garderBoites([...lireBoites().filter((b) => b.boite !== boite), { boite, adresse }]);
+    delete M.mails.erreurs[boite];
+    await mails.prendre();
+  },
+  async retirer(boite) {
+    const b = lireBoites().find((x) => x.boite === boite);
+    if (b) await api.mailOublier(boite, b.adresse);
+    garderBoites(lireBoites().filter((x) => x.boite !== boite));
+    delete M.mails.erreurs[boite];
+    if (!lireBoites().length && mails.releveIci()) await noter({ type: 'reglage', valeurs: { releveur: null } });
+  },
+  relever,
+};
+
+/** Règles préparées dans le dossier de partage : reprises une seule fois, quand il n'y en a encore aucune. */
+async function reprendreRegles() {
+  if (M.evenements.some((ev) => ev.type === 'mail-regle')) return;
+  let lues;
+  try { lues = JSON.parse(await api.mailRegles(M.e.reglages.racine)); } catch (err) { console.error(err); return; }
+  const bonnes = (Array.isArray(lues) ? lues : []).map(regleMail).filter(Boolean);
+  if (bonnes.length) await noter(...bonnes.map((regle) => ({ type: 'mail-regle', cle: cleRegle(regle), regle })));
+}
+
+/** Cherche les factures dans les boîtes. Rend le nombre de fichiers rangés, ou null si rien n'a été lu. */
+async function relever({ force = false, tout = false } = {}) {
+  if (!M.racine?.factures || !M.maj) return null;
+  await reprendreRegles();
+  const boites = lireBoites();
+  if (!boites.length || !mails.releveIci() || M.mails.enCours || (!force && M.mails.le && Date.now() - M.mails.le < DEMI_HEURE)) return null;
+  M.mails.enCours = true; prevenir();
+  const inconnus = [];
+  let ranges = 0;
+  try {
+    // Le dossier doit être à jour : c'est lui qui dit ce qui est déjà là.
+    if (enCours) await enCours.catch(() => {});
+    const jours = tout ? M.e.reglages.debutSuivi : ajouterJours(aujourdhui(), -60);
+    const depuis = jours < M.e.reglages.debutSuivi ? M.e.reglages.debutSuivi : jours, connus = new Set(Object.keys(M.e.mail.recus));
+    for (const { boite, adresse } of boites) {
+      try {
+        let rates = 0;
+        for (let reste = true; reste;) {
+          const r = await api.mailRelever({ boite, adresse, depuis, regles: reglesActives(M.e.mail), connus: [...connus] });
+          // Un lot vide arrête la boucle, quoi que dise la boîte.
+          reste = r.reste && r.courriers.length > 0;
+          inconnus.push(...r.inconnus);
+          // Un mail qui pose problème n'arrête pas les autres : il sera repris à la prochaine lecture.
+          for (const c of r.courriers) { connus.add(c.cle); try { ranges += await recevoir(c); } catch (err) { rates++; console.error(err); } }
+        }
+        if (rates) M.mails.erreurs[boite] = `${rates} mail${rates > 1 ? 's n’ont' : ' n’a'} pas pu être rangé${rates > 1 ? 's' : ''}. Le programme réessaiera.`; else delete M.mails.erreurs[boite];
+      } catch (err) { M.mails.erreurs[boite] = mails.expliquer(err); console.error(err); }
+    }
+    const vus = new Set();
+    M.mails.inconnus = inconnus.filter((x) => { const k = `${x.de}|${x.date}|${x.sujet}`; return !vus.has(k) && vus.add(k); });
+  } finally { M.mails.enCours = false; M.mails.le = new Date(); prevenir(); }
+  if (ranges) await actualiser();
+  return ranges;
+}
+
+/** Traite un mail reconnu. Le fichier d'abord, le journal ensuite : une coupure entre les deux ne fait rien perdre. */
+async function recevoir(c) {
+  const regle = M.e.mail.regles[c.regle], base = { regle: c.regle, fournisseur: regle.fournisseur, date: c.date || aujourdhui(), sujet: c.sujet.slice(0, 120) };
+  const consigner = (valeurs) => noter({ type: 'mail-recu', mail: c.cle, valeurs: { ...base, ...valeurs } });
+  let pieces = regle.mode === 'client' ? [] : c.pieces.map((p) => ({ nom: p.nom, octets: octetsDe(p.contenu) }));
+  if (!pieces.length && regle.mode === 'mail' && c.texte.trim()) pieces = [{ nom: c.sujet || 'recu', octets: await (await import('./mail-pdf.js')).mailEnPdf({ ...c, date: base.date }) }];
+  if (!pieces.length) {
+    // Un lien en panne est réessayé pendant une semaine, puis la facture vous est demandée.
+    if (c.rate && base.date > ajouterJours(aujourdhui(), -7)) return 0;
+    await consigner({ issue: 'attente' });
+    return 0;
+  }
+  let ranges = 0, dernier = null;
+  for (const p of pieces) {
+    const id = empreinte(p.octets);
+    let lu = null;
+    // pdf.js garde pour lui le tableau qu'on lui donne : il reçoit une copie.
+    try { const pdf = await ouvrirPdf(p.octets.slice()); try { lu = analyserFacture({ relatif: p.nom, nom: p.nom }, texteDesPages(await pagesDeTexte(pdf, 6))); } finally { pdf.destroy(); } } catch (err) { console.error(err); }
+    const la = dejaLa({ id, lu: lu?.vide ? null : lu, fournisseur: regle.fournisseur, docs: M.docs, recus: M.e.mail.recus });
+    if (la) { dernier ??= { issue: 'doublon', doc: la.id }; continue; }
+    const date = dateRetenue(lu?.date, base.date), annee = date.slice(0, 4);
+    await chargerDossiers(annee);
+    // Un nom tel que « 3f2a…-….pdf » ne dit rien : le sujet du mail parle mieux.
+    const objet = /^[0-9a-f-]{20,}\.pdf$|^facture\.pdf$/i.test(p.nom) ? c.sujet : p.nom;
+    const vers = destination({ date, dateMail: base.date, fournisseur: regle.fournisseur, objet, dossiers: M.dossiers[annee], fichiers: M.fichiersPro });
+    await api.mailRanger(M.e.reglages.racine, vers, enBase64(p.octets));
+    M.fichiersPro.push(vers);
+    ranges++;
+    dernier = { issue: 'range', doc: id, vers };
+  }
+  await consigner(dernier);
+  return ranges;
 }
 
 // ---------- Anciennes 2035 ----------

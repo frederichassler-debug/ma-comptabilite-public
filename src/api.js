@@ -51,6 +51,12 @@ export const api = {
     },
   },
   ouvrirBanque: (banque) => appel('ouvrir_banque', { banque }),
+  mailConnecter: (boite, adresse, mot) => appel('mail_connecter', { boite, adresse, mot }),
+  mailOublier: (boite, adresse) => appel('mail_oublier', { boite, adresse }),
+  mailRelever: (demande) => appel('mail_relever', demande),
+  mailRanger: (racine, vers, contenu) => appel('mail_ranger', { racine, vers, contenu }),
+  mailRegles: (racine) => appel('mail_regles', { racine }),
+  ouvrirSite: (adresse) => appel('ouvrir_site', { adresse }),
   async enregistrerAide(contenu) {
     if (!enTauri) return appel('ecrire_aide', { chemin: 'aide.txt', contenu }).then(() => 'aide.txt');
     const chemin = await dialogue.save({ title: 'Enregistrer le fichier d’aide', defaultPath: 'aide-releve.txt', filters: [{ name: 'Texte', extensions: ['txt'] }] });

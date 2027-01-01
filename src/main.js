@@ -3,7 +3,7 @@ import '@fontsource/libre-franklin/400.css';
 import '@fontsource/libre-franklin/500.css';
 import '@fontsource/libre-franklin/600.css';
 import { api } from './api.js';
-import { M, demarrer, actualiser, noter, surChangement, aujourdhui, relevesEnAttente, relevesNonReconnus, propositions, reprendre, chargerDossiers, anneesClassables, classer, annulerClassement, effacerOriginaux, rangementSeul, placeDansFactures, deplacer, annulerDeplacement, importerReleves, ajouterReleve, aideReleve, surAvancement, geste, chercher2035 } from './moteur.js';
+import { M, demarrer, actualiser, noter, surChangement, aujourdhui, relevesEnAttente, relevesNonReconnus, propositions, reprendre, chargerDossiers, anneesClassables, classer, annulerClassement, effacerOriginaux, rangementSeul, placeDansFactures, deplacer, annulerDeplacement, importerReleves, ajouterReleve, aideReleve, surAvancement, geste, chercher2035, mails } from './moteur.js';
 import { euros, dateFr, dateCourte, ajouterJours, ecartJours, normaliser, MOIS } from './coeur/texte.js';
 import { STATUTS, MODES, echeanceDe, ticketsAControler, ticketsSansFacture, pourboireProbable, jourOperation, cleLibelle, estVersementEspeces, modePaiement } from './coeur/rapprochement.js';
 import { relevesADemander, relevesParMois, nomPeriode, trousDeSolde } from './coeur/rappels.js';
@@ -13,6 +13,7 @@ import { creerLiseuse } from './liseuse.js';
 import { FAMILLES } from './coeur/deplacement.js';
 import { creerActivite } from './activite.js';
 import { creerImpots } from './impots.js';
+import { creerMails } from './mails.js';
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -31,6 +32,7 @@ function aFaire() {
   const e = M.e, liste = [];
   const ajoute = (titre, texte, boutons, rub = 'Pro') => liste.push({ titre, texte, boutons, rub });
   for (const x of activite.aFaire()) ajoute(...x, 'Activité');
+  for (const x of courrier.aFaire()) ajoute(...x);
   if (!e.reglages.racine) {
     ajoute('Choisir votre dossier Comptabilité', 'C’est le dossier d’iCloud Drive qui contient « Factures » et « Banques ». Le programme n’y change rien sans votre accord.', [btn('Choisir le dossier', 'dossier', {}, true)]);
     return liste;
@@ -116,8 +118,8 @@ function filtrees(sansStatut = false) {
 const nomMois = (m) => `${MOIS[Number(m.slice(5)) - 1]} ${m.slice(0, 4)}`;
 
 function pro() {
-  const rub = [['operations', 'Opérations'], ['factures', 'Factures'], ['releves', 'Relevés'], ['classement', 'Classement']];
-  return `<div class="sous" role="group" aria-label="Rubriques">${rub.map(([k, t]) => `<button type="button" data-a="rubrique" data-r="${k}" aria-current="${V.rubrique === k}">${t}</button>`).join('')}</div>${{ operations, factures, releves, classement }[V.rubrique]()}`;
+  const rub = [['operations', 'Opérations'], ['factures', 'Factures'], ['releves', 'Relevés'], ['classement', 'Classement'], ['mails', 'Mails']];
+  return `<div class="sous" role="group" aria-label="Rubriques">${rub.map(([k, t]) => `<button type="button" data-a="rubrique" data-r="${k}" aria-current="${V.rubrique === k}">${t}</button>`).join('')}</div>${{ operations, factures, releves, classement, mails: courrier.vue }[V.rubrique]()}`;
 }
 
 // Les mêmes choix servent dans les trois rubriques et se gardent de l'une à l'autre.
@@ -404,6 +406,14 @@ const activite = creerActivite({ M, noter, rendre: () => rendre(), dire: (t) => 
 
 const impots = creerImpots({ M, nomCompte, noter, rendre: () => rendre(), dire: (t) => dire(t), chercher2035, esc, btn, option: (v, t, choisi) => option(v, t, choisi), pluriel, aujourdhui });
 
+// ---------- Mails ----------
+
+const courrier = creerMails({
+  M, mails, api, noter, rendre: () => rendre(), dire: (t) => dire(t), esc, btn, option: (v, t, choisi) => option(v, t, choisi), pluriel,
+  aller: () => { V.onglet = 'pro'; V.rubrique = 'mails'; rendre(); scrollTo(0, 0); },
+  chemin: (relatif) => { const s = M.racine.factures.includes('\\') ? '\\' : '/'; return [M.racine.factures, ...relatif.split('/')].join(s); },
+});
+
 // ---------- Actions ----------
 
 let minuterie;
@@ -425,8 +435,8 @@ const actions = {
   effacer: () => { Object.assign(V, { mois: '', compte: '', fournisseur: '', mode: '', etat: '', cherche: '', tout: false }); rendre(); },
   'serie-liste': () => { const l = aVerifier().map((o) => o.id); if (l.length) ouvrirFiche(l[0], l); },
   tout: () => { V.tout = true; rendre(); },
-  actualiser: () => actualiser(),
-  async dossier() { const d = await api.choisirDossier(); if (d) { await noter({ type: 'reglage', valeurs: { racine: d } }); await actualiser(); } },
+  actualiser: () => passage(),
+  async dossier() { const d = await api.choisirDossier(); if (d) { await noter({ type: 'reglage', valeurs: { racine: d } }); await passage(); } },
   async associer({ cle, compte }) { await noter({ type: 'numero', numero: cle, compte }); await importerReleves(); rendre(); },
   classement: () => { V.onglet = 'pro'; V.rubrique = 'classement'; rendre(); scrollTo(0, 0); },
   laisser: ({ doc }) => noter({ type: 'laisser', doc }),
@@ -489,7 +499,9 @@ const actions = {
   },
 };
 
-Object.assign(actions, activite.actions, impots.actions);
+Object.assign(actions, activite.actions, impots.actions, courrier.actions);
+/** Lit les dossiers, puis les boîtes mail si c'est l'heure. */
+const passage = async () => { await actualiser(); await mails.relever(); };
 
 async function suivreLot(promesse, phrase) { K.echecs = []; K.echecs = await promesse; dire(phrase(K.echecs.length)); await actualiser(); rendre(); }
 
@@ -568,9 +580,9 @@ $('#version').textContent = `Version ${__VERSION__}`;
 surChangement(rafraichir);
 surChangement(suivreReperes);
 surAvancement(afficherAvancement);
-try { await demarrer(); rendre(); await actualiser(); } catch (err) { console.error(err); $('#vue').innerHTML = `<p class="alerte">Le programme n’a pas pu démarrer : ${esc(err?.message ?? err)}</p>`; }
+try { await demarrer(); rendre(); await passage(); } catch (err) { console.error(err); $('#vue').innerHTML = `<p class="alerte">Le programme n’a pas pu démarrer : ${esc(err?.message ?? err)}</p>`; }
 if (!api.enTauri) window.__M = M;
 // Au retour dans la fenêtre, on regarde s'il y a du nouveau (au plus une fois par minute).
-addEventListener('focus', () => { if (M.maj && Date.now() - M.maj > 60000) actualiser(); });
+addEventListener('focus', () => { if (M.maj && Date.now() - M.maj > 60000) passage(); });
 // Fenêtre ouverte : les nouveaux tickets et les réponses des autres ordinateurs arrivent seuls, toutes les deux minutes.
-setInterval(() => { if (M.maj && !M.avancement && !document.querySelector('dialog[open]')) actualiser(); }, 120000);
+setInterval(() => { if (M.maj && !M.avancement && !document.querySelector('dialog[open]')) passage(); }, 120000);

@@ -62,7 +62,22 @@ function serveurEssai() {
     sync_write: ({ dir, device, content }) => { const d = `${dedans(dir)}/appareils`; fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(`${d}/${device}.json`, content); return null; },
     file_fingerprint: ({ path: p }) => empreinte(dedans(p)),
     relink_files: ({ search, wanted }) => { const tous = search.flatMap((d) => lister(dedans(d))); return wanted.filter((w) => !fs.existsSync(w.path)).flatMap((w) => { const l = tous.filter((f) => f.taille === w.size && w.fp === empreinte(f.chemin)); return l.length === 1 ? [{ id: w.id, path: l[0].chemin, name: l[0].nom }] : []; }); },
-    ouvrir: () => null, montrer: () => null, ouvrir_banque: () => null,
+    ouvrir: () => null, montrer: () => null, ouvrir_banque: () => null, ouvrir_site: () => null,
+    // La boîte mail est jouée par « exemple/mails.json » ; la vraie lecture est essayée en Rust.
+    mail_connecter: ({ mot }) => { if (mot === 'faux') throw new Error('REFUS'); return null; },
+    mail_oublier: () => null,
+    mail_relever: ({ regles, connus }) => {
+      const r = { courriers: [], inconnus: [], reste: false };
+      for (const m of JSON.parse(lireSi('exemple/mails.json', '[]'))) {
+        if (connus.includes(m.cle)) continue;
+        const g = regles.find((x) => m.de.includes(x.de) && m.sujet.toLowerCase().includes(x.sujet));
+        if (!g) r.inconnus.push({ de: m.de, sujet: m.sujet, date: m.date });
+        else if (r.courriers.length === 2) { r.reste = true; break; } else r.courriers.push({ texte: '', pieces: [], rate: null, ...m, regle: g.cle });
+      }
+      return r;
+    },
+    mail_ranger: ({ vers, contenu }) => { const p = dedans(`${racine}/Factures/${vers}`); if (fs.existsSync(p)) throw new Error(`Existe déjà : ${vers}`); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, Buffer.from(contenu, 'base64')); return null; },
+    mail_regles: () => lireSi('exemple/regles-mail.json', 'null'),
   };
   return {
     name: 'serveur-essai',

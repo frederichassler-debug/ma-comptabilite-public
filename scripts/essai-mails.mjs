@@ -1,0 +1,126 @@
+// Essai de Pro › Mails dans Chromium, avec une boîte, des expéditeurs et des factures entièrement inventés.
+// Avant : npm run exemple, puis npm run dev dans une autre fenêtre.
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import { PDFDocument, StandardFonts } from 'pdf-lib';
+const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT || 'playwright');
+const PRO = 'exemple/Comptabilité/Factures/Pro/2026';
+fs.rmSync('exemple/donnees', { recursive: true, force: true });
+fs.rmSync('exemple/partage.jsonl', { force: true });
+fs.mkdirSync('captures', { recursive: true });
+
+async function facture(nom, num, date, ttc) {
+  const d = await PDFDocument.create(), f = await d.embedFont(StandardFonts.Helvetica), p = d.addPage([595, 842]);
+  [nom, `Facture n° ${num} du ${date}`, 'Prestation du mois', `Total TTC ${ttc} €`].forEach((t, i) => p.drawText(t, { x: 40, y: 780 - i * 25, size: 10, font: f }));
+  return Buffer.from(await d.save()).toString('base64');
+}
+const piece = (nom, contenu) => ({ nom, contenu });
+const gaz = await facture('Gaz du Port', 5, '12/01/2026', '64,10');
+const fevrier = await facture('Gaz du Port', 6, '01/02/2026', '58,30');
+const mails = [
+  { cle: 'm1', de: 'factures@gazduport.test', sujet: 'Votre facture de janvier', date: '2026-01-13', pieces: [piece('3f2a1b4c-0000-4000-8000-123456789abc.pdf', gaz)] },
+  { cle: 'm2', de: 'factures@gazduport.test', sujet: 'Rappel : votre facture de janvier', date: '2026-01-20', pieces: [piece('facture.pdf', gaz)] },
+  // Déjà téléchargée à la main dans le dossier : autre fichier, même fournisseur, même montant.
+  { cle: 'm3', de: 'service@papeterie.test', sujet: 'Facture 12', date: '2026-01-11', pieces: [piece('Facture 12.pdf', await facture('Papeterie du Coin', 12, '10/01/2026', '126,00'))] },
+  { cle: 'm4', de: 'recus@musique.test', sujet: 'Votre reçu', date: '2026-01-22', texte: 'Merci de votre achat.\n\nAbonnement\u00a0: 7,30 €\nTotal : 7,30 €\n🎵' },
+  { cle: 'm5', de: 'client@telephone.test', sujet: 'Votre facture est disponible', date: '2026-01-25' },
+  { cle: 'm6', de: 'compta@jardin.test', sujet: 'Facture entretien', date: '2026-01-28', pieces: [piece('Entretien.pdf', await facture('Jardin Vert', 3, '28/01/2026', '75,00'))] },
+  { cle: 'm7', de: 'pub@boutique.test', sujet: 'Facture offerte !', date: '2026-01-29' },
+  { cle: 'm8', de: 'factures@gazduport.test', sujet: 'Votre facture de février', date: '2026-02-02', rate: 'lien en panne' },
+];
+fs.writeFileSync('exemple/mails.json', JSON.stringify(mails));
+fs.writeFileSync('exemple/regles-mail.json', JSON.stringify([
+  { de: 'gazduport.test', sujet: 'facture', fournisseur: 'Gaz du Port', mode: 'pdf', lien: 'gazduport.test' },
+  { de: 'papeterie.test', sujet: '', fournisseur: 'Papeterie', mode: 'pdf' },
+  { de: 'musique.test', sujet: 'reçu', fournisseur: 'Musique', mode: 'mail' },
+  { de: 'telephone.test', sujet: 'facture', fournisseur: 'Téléphone', mode: 'client', site: 'https://telephone.test/factures' },
+]));
+
+const nav = await chromium.launch(), page = await nav.newPage({ viewport: { width: 1280, height: 1000 } });
+page.setDefaultTimeout(10000);
+const erreurs = [];
+page.on('console', (m) => { if (m.type() === 'error') erreurs.push(m.text()); });
+page.on('pageerror', (x) => erreurs.push(String(x)));
+page.on('request', (r) => { if (!/^(http:\/\/localhost:5174|data:|blob:)/.test(r.url())) erreurs.push(`appel extérieur : ${r.url()}`); });
+const photo = (n) => page.screenshot({ path: `captures/mails-${n}.png`, fullPage: true });
+process.on('uncaughtException', async (x) => { console.log(String(x).slice(0, 400), erreurs); await photo('echec').catch(() => {}); process.exit(1); });
+const ok = (c, t) => { console.log(`${c ? 'OK   ' : 'ÉCHEC'} ${t}`); if (!c) process.exitCode = 1; };
+const calme = () => page.waitForFunction(() => window.__M?.maj && !window.__M.avancement && !window.__M.mails.enCours, null, { timeout: 90000 });
+const recus = () => page.evaluate(() => window.__M.e.mail.recus);
+const chercher = async () => { await page.click('[data-a=mail-relever]:not([data-tout])'); await page.waitForTimeout(300); await calme(); };
+const pdfs = (d) => (fs.existsSync(`${PRO}/${d}`) ? fs.readdirSync(`${PRO}/${d}`) : []);
+const ligne = (t) => page.locator('#vue .ligne', { hasText: t });
+
+await page.clock.setFixedTime(new Date('2026-02-03T09:00:00'));
+await page.goto('http://localhost:5174/');
+await page.click('[data-a=dossier]');
+await calme();
+await page.click('[data-o=pro], [data-onglet=pro]');
+await page.click('[data-r=mails]');
+ok(await ligne('gazduport.test').count() === 1 && await ligne('telephone.test').count() === 1, 'règles préparées reprises seules');
+ok(!Object.keys(await recus()).length, 'rien n’est lu sans boîte');
+await photo('1-vide');
+
+await page.click('[data-a=mail-ajouter][data-boite=gmail]');
+await page.fill('[name=adresse]', 'essai@exemple.test');
+await page.fill('[name=mot]', 'faux');
+await photo('2-connexion');
+await page.click('[data-form=mail-boite] .fort');
+await page.waitForFunction(() => /refuse ce mot de passe/.test(document.querySelector('#message').textContent));
+ok(await page.evaluate(() => !localStorage.getItem('boites-mail')), 'mauvais mot de passe : dit clairement, rien n’est gardé');
+ok(await page.inputValue('[name=adresse]') === 'essai@exemple.test', 'l’adresse reste écrite');
+erreurs.length = 0; // le refus est attendu
+await page.fill('[name=mot]', 'motsecretinvente');
+await page.click('[data-form=mail-boite] .fort');
+await page.waitForFunction(() => window.__M.mails.le);
+await calme();
+
+let r = await recus();
+ok(r.m1?.issue === 'range' && r.m1.vers.endsWith('2026-01-13_Gaz du Port_Votre facture de janvier.pdf') && pdfs('Gaz du Port').length === 1, `PDF joint rangé, au nom du sujet (${r.m1?.vers})`);
+ok(r.m2?.issue === 'doublon', 'même PDF reçu deux fois : un seul fichier');
+ok(r.m3?.issue === 'doublon' && pdfs('Papeterie').length === 1, 'facture déjà dans le dossier : pas de copie');
+ok(r.m4?.issue === 'range' && pdfs('Musique').length === 1, 'mail transformé en PDF');
+ok(r.m5?.issue === 'attente', 'facture à télécharger soi-même');
+ok(!r.m8, 'lien en panne : sera réessayé');
+const docs = await page.evaluate(() => window.__M.docs.filter((d) => /Gaz du Port|Musique/.test(d.chemin)).map((d) => [d.fournisseur, d.date, d.total?.montant]));
+ok(docs.some((d) => d[2] === 6410) && docs.some((d) => d[2] === 730), `pièces lues comme les autres factures ${JSON.stringify(docs)}`);
+ok(await ligne('compta@jardin.test').count() === 1 && await ligne('pub@boutique.test').count() === 1, 'expéditeurs inconnus proposés');
+await photo('3-recuperees');
+
+await page.click('[data-a=mail-ignorer][data-de="pub@boutique.test"]');
+await ligne('pub@boutique.test').waitFor({ state: 'detached' });
+await page.click('[data-a=mail-regle][data-de="compta@jardin.test"]');
+await page.fill('[name=fournisseur]', 'Jardin Vert');
+await photo('4-regle');
+await page.click('[data-form=mail-regle] .fort');
+await page.locator('[data-form=mail-regle]').waitFor({ state: 'detached' });
+fs.writeFileSync('exemple/mails.json', JSON.stringify(mails.map((m) => (m.cle === 'm8' ? { ...m, rate: null, pieces: [piece('facture.pdf', fevrier)] } : m))));
+await chercher();
+r = await recus();
+ok(r.m6?.issue === 'range' && pdfs('Jardin Vert').length === 1, 'nouvelle règle : sa facture est prise à la lecture suivante');
+ok(r.m8?.issue === 'range' && pdfs('Gaz du Port').length === 2, 'lien revenu : facture rangée');
+const avant = await page.evaluate(() => window.__M.evenements.length);
+await chercher();
+ok(await page.evaluate(() => window.__M.evenements.length) === avant && pdfs('Gaz du Port').length === 2, 'une lecture de plus ne change rien');
+
+await page.click('[data-o=accueil], [data-onglet=accueil]');
+ok(await page.locator('.afaire', { hasText: 'Télécharger 1 facture' }).count() === 1, 'rappel dans À faire');
+await photo('5-accueil');
+await page.locator('.afaire', { hasText: 'Télécharger 1 facture' }).locator('[data-a=mails]').click();
+await page.click('[data-a=mail-fait]');
+await page.waitForFunction(() => window.__M.e.mail.recus.m5.issue === 'fait');
+ok(await page.locator('#vue h2', { hasText: 'À télécharger' }).count() === 0, '« C’est fait » enlève le rappel');
+
+const tout = fs.readdirSync('exemple/donnees', { recursive: true }).map((f) => `exemple/donnees/${f}`).filter((f) => fs.statSync(f).isFile()).map((f) => fs.readFileSync(f, 'utf8')).join('') + await page.evaluate(() => JSON.stringify({ ...localStorage }));
+ok(!tout.includes('motsecretinvente'), 'le mot de passe n’est écrit dans aucun fichier');
+await page.evaluate(() => { const l = JSON.parse(JSON.stringify(window.__M.e.reglages)); window.__ici = l.releveur; window.__M.e.reglages.releveur = 'autre-ordinateur'; });
+await page.click('[data-r=factures]'); await page.click('[data-r=mails]');
+ok(await page.locator('[data-a=mail-ici]').count() === 1 && await page.locator('[data-a=mail-relever]').count() === 0, 'un autre ordinateur a pris la main : celui-ci ne lit plus');
+await page.click('[data-a=mail-ici]');
+await page.waitForFunction(() => window.__M.e.reglages.releveur === window.__ici);
+await calme();
+await page.click('[data-a=mail-retirer]');
+await page.waitForFunction(() => localStorage.getItem('boites-mail') === '[]');
+ok(pdfs('Gaz du Port').length === 2, 'boîte retirée : les factures restent');
+ok(!erreurs.length, `aucune erreur ni appel extérieur ${erreurs.join(' | ')}`);
+await nav.close();
