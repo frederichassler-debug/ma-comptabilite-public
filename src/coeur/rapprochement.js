@@ -24,6 +24,9 @@ export const REGLES_DEPART = [
   { mots: 'INTERETS DEBITEURS', raison: 'Frais bancaires' },
   { mots: 'FRAIS RMP', raison: 'Frais bancaires' },
   { mots: 'COTISATION FORFAIT', raison: 'Frais bancaires' },
+  { mots: 'COMM INTERVENTION', raison: 'Frais bancaires' },
+  { mots: 'FRAIS MAJ DOSSIER', raison: 'Frais bancaires' },
+  { mots: 'DROIT DE GARDE', raison: 'Frais bancaires' },
   { mots: 'RETRAIT DAB', raison: 'Retrait' },
   { mots: 'VIR SEPA SCI', raison: 'Loyer versé à la SCI' },
   { mots: 'SPIRICA', raison: 'Placement' },
@@ -217,6 +220,8 @@ function comparerPrets(depense, piece) {
 
   const bonne = prevu !== null || jours !== null && (carte ? Math.abs(jours) <= 4 : jours >= -5 && jours <= 31);
   const memeFournisseur = fournisseurReconnu(depense, piece);
+  // Une facture prélevée n'est pas payée par carte chez un autre commerçant.
+  if (carte && doc.prelevement && !memeFournisseur) return null;
   // Une facture (eau, amende, cantine…) se règle parfois en ligne, par carte, plusieurs semaines après sa date.
   const regleePlusTard = carte && exact && memeFournisseur && !doc.ticketCarte && jours > 12 && jours <= 62;
   const possible = prevu !== null || jours === null || regleePlusTard || (carte ? Math.abs(jours) <= 12 : jours >= -12 && jours <= 62);
@@ -228,7 +233,7 @@ function comparerPrets(depense, piece) {
   if (present && memeFournisseur && bonne && (exact ? !doc.total.devine : false)) statut = 'justifie';
   else if (exact && doc.total.sur && carte && bonne) statut = 'justifie';
   else if (present && memeFournisseur) { statut = 'verifier'; raison = !doc.date ? 'La date de la pièce est illisible.' : !bonne ? 'Les dates sont éloignées.' : 'Le total de la pièce est incertain.'; }
-  else if (present && bonne && (exact || du >= 1000)) { statut = 'verifier'; raison = 'Le fournisseur n’est pas reconnu.'; }
+  else if (present && bonne && (exact || du >= 1000)) { statut = 'verifier'; raison = 'Le nom écrit à la banque n’est pas celui de la pièce.'; }
   else if (memeFournisseur && bonne && proche) { statut = 'verifier'; raison = montantsDifferents(total, du, carte && depense.op, doc); }
   if (!statut) return null;
   const score = (statut === 'justifie' ? 1000 : 0) + (exact ? 300 : present ? 200 : 0) + (memeFournisseur ? 150 : 0) + (bonne ? 100 : 0) - gap;

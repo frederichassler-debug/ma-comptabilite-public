@@ -720,3 +720,13 @@ test('achat en ligne : jamais de pourboire proposé, l’écart reste à vérifi
   assert.match(rapprocher([b], [d]).get('b').raison, /Pourboire probable/);
   assert.doesNotMatch(rapprocher([b], [{ ...d, entete: 'ADRESSE DE LIVRAISON' }]).get('b').raison, /ourboire/);
 });
+
+test('frais bancaires et facture pas encore prélevée : rien n’est proposé à tort', () => {
+  const page = 'Péages du Nord\nFacture de mars 2025\nMontant prélevé le 30 avril 2025 27,40 €\nConsommations 15,00\nNET A PAYER TTC 27,40 €';
+  const lu = { ...analyserFacture({ relatif: 'Pro/2025/Péages/2025-03-16.pdf', nom: '2025-03-16.pdf' }, page), id: 'p' };
+  assert.deepEqual([lu.prelevement, lu.total.montant], ['2025-04-30', 2740]);
+  assert.equal(rapprocher([op('a', '2025-03-20', '*COMM INTERVENTION PRELEVEMENT', -1500)], [lu]).get('a').raison, 'Frais bancaires');
+  // Une facture prélevée n'est pas proposée pour un achat par carte chez un autre commerçant.
+  assert.equal(rapprocher([op('b', '2025-03-20', 'CB LAVAGE', -1500)], [lu]).get('b').statut, 'manquant');
+  assert.equal(rapprocher([op('c', '2025-04-30', 'PRLV PEAGES DU NORD', -2740)], [lu]).get('c').statut, 'justifie');
+});

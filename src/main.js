@@ -188,6 +188,7 @@ function listeOperations() {
 
 const docsUtilises = () => new Map([...M.statuts].flatMap(([op, s]) => piecesDe(s).map((d) => [d, { op, statut: s.statut }])));
 
+const suivisParReleve = { has: (id) => comptesSuivis(M.e).some((c) => c.id === id && c.rythme !== 'aucun') };
 const sansFacture = () => ticketsSansFacture(M.docs, M.statuts, M.e.natures);
 const aControler = () => M.aControler.filter((d) => !M.e.cote[d.id]);
 const misDeCote = () => M.aControler.filter((d) => M.e.cote[d.id]);
@@ -207,11 +208,13 @@ function listeFactures() {
   if (doubles) return l.length ? `<p style="margin-bottom:14px">Même jour, même magasin et même montant qu’un ticket déjà rattaché, et un seul paiement à la banque : c’est le même ticket, scanné deux fois. Il n’est ni compté, ni classé, ni imprimé, et rien n’est effacé.</p>${lignes((d) => btn('Voir l’autre scan', 'ouvrir', { chemin: M.docsParId.get(M.doublons.get(d.id))?.chemin }), () => '')}` : '<p>Aucun ticket scanné deux fois.</p>';
   if (tickets) return l.length ? `<p style="margin-bottom:14px">Le ticket CB prouve le paiement, mais il manque la facture. Scannez-la ou rangez-la dans votre dossier Factures : elle rejoindra la dépense toute seule, et le ticket restera joint.</p>
   <div>${l.map((d) => `<div class="ligne"><div><p class="fort-t">${esc(d.fournisseur || 'Fournisseur inconnu')}, ${d.total ? euros(d.total.montant) : 'montant illisible'}${d.date ? `, le ${dateFr(d.date)}` : ''}</p><button type="button" class="lien libelle" data-a="ouvrir" data-chemin="${esc(d.chemin)}">${esc(d.nom)}</button></div><div class="boutons">${btn('Le ticket suffit', 'nature', { doc: d.id, nature: 'suffit' })}${btn('C’est la facture', 'nature', { doc: d.id, nature: 'facture' })}</div></div>`).join('')}</div>` : '<p>Aucune facture à retrouver.</p>';
+  // Prélevée après la fin des relevés importés : il n'y a rien à chercher pour l'instant.
+  const fin = M.e.releves.filter((r) => r.fin && suivisParReleve.has(r.compte)).map((r) => r.fin).sort().at(-1), attend = (d) => d.prelevement && (!fin || d.prelevement > fin);
   const libres = l.filter((d) => !u.has(d.id)), copies = l.filter((d) => d.copies.length).length;
   return `<p style="margin-bottom:14px">${pluriel(l.length, 'pièce')} ${l.length === M.docs.length ? 'dans Factures › Pro' : `sur ${M.docs.length}`}. ${pluriel(l.length - libres.length, 'rattachée')} à un paiement, ${libres.length} sans paiement retrouvé.${copies ? ` ${pluriel(copies, 'pièce')} en plusieurs exemplaires, ${copies > 1 ? 'comptées' : 'comptée'} une seule fois.` : ''}${sansDate ? ` ${pluriel(sansDate, 'autre pièce', 'autres pièces')} sans date lisible : choisissez « Toutes » les périodes pour les voir.` : ''}${V.compte ? ' Le compte n’est connu que pour les pièces rattachées.' : ''}</p>
   ${l.length ? `<div class="tableau"><table><thead><tr><th>Date lue</th><th>Fournisseur</th><th>Fichier</th><th>Paiement</th><th class="nb">Total lu</th></tr></thead><tbody>${l.slice(0, V.tout ? undefined : 200).map((d) => {
     const x = u.get(d.id);
-    return `<tr><td>${d.date ? dateCourte(d.date) : '—'}</td><td>${esc(d.fournisseur || '—')}</td><td class="libelle"><button type="button" class="lien" data-a="ouvrir" data-chemin="${esc(d.chemin)}">${esc(d.nom)}</button>${d.scan ? ` <span class="doux">scan${d.scanLu ? '' : ', à lire'}</span>` : ''}</td><td>${x ? marque(x.statut) : '<span class="doux">Aucun</span>'}</td><td class="nb">${d.total ? euros(d.total.montant) : '—'}</td></tr>`;
+    return `<tr><td>${d.date ? dateCourte(d.date) : '—'}</td><td>${esc(d.fournisseur || '—')}</td><td class="libelle"><button type="button" class="lien" data-a="ouvrir" data-chemin="${esc(d.chemin)}">${esc(d.nom)}</button>${d.scan ? ` <span class="doux">scan${d.scanLu ? '' : ', à lire'}</span>` : ''}</td><td>${x ? marque(x.statut) : `<span class="doux">${attend(d) ? `Attend le relevé : à prélever le ${dateFr(d.prelevement)}` : 'Aucun'}</span>`}</td><td class="nb">${d.total ? euros(d.total.montant) : '—'}</td></tr>`;
   }).join('')}</tbody></table></div>` : '<p>Aucune pièce ne correspond.</p>'}${l.length > 200 && !V.tout ? `<div class="boutons">${btn('Tout afficher', 'tout')}</div>` : ''}`;
 }
 

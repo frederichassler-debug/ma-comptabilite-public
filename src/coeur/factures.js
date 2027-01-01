@@ -102,7 +102,7 @@ function prelevementLu(lignes, date) {
   const jours = new Set();
   lignes.forEach((l, i) => {
     const n = normaliser(l);
-    if (!/\bSER(A|ONT) (\w+ )?PRELEVEE?S?\b|\b(DATE DE|DATE DU) PRELEVEMENT\b|\bPRELEVEMENT (AUTOMATIQUE )?(PREVU )?(AU PLUS TARD )?LE\b/.test(n) || /MANDAT|SIGNE|DERNIER|PRECEDENT/.test(n)) return;
+    if (!/\bSER(A|ONT) (\w+ )?PRELEVEE?S?\b|\b(DATE DE|DATE DU) PRELEVEMENT\b|\bPRELEVEE?S? (AU PLUS TARD )?LE\b|\bPRELEVEMENT (AUTOMATIQUE )?(PREVU )?(AU PLUS TARD )?LE\b/.test(n) || /MANDAT|SIGNE|DERNIER|PRECEDENT/.test(n)) return;
     // La phrase passe parfois à la ligne avant sa date.
     const debut = l.search(/pr[ée]l[èeé]v/i), apres = (t, de) => datesDansTexte(t).filter((d) => d.index > de);
     const [d] = [...apres(l, debut), ...(datesDansTexte(l).length || !lignes[i + 1] ? [] : datesDansTexte(lignes[i + 1]))];
