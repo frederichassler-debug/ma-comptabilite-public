@@ -24,7 +24,7 @@ const mails = [
   { cle: 'm3', de: 'service@papeterie.test', sujet: 'Facture 12', date: '2026-01-11', pieces: [piece('Facture 12.pdf', await facture('Papeterie du Coin', 12, '10/01/2026', '126,00'))] },
   { cle: 'm4', de: 'recus@musique.test', sujet: 'Votre reçu', date: '2026-01-22', texte: 'Merci de votre achat.\n\nAbonnement\u00a0: 7,30 €\nTotal : 7,30 €\n🎵' },
   { cle: 'm5', de: 'client@telephone.test', sujet: 'Votre facture est disponible', date: '2026-01-25' },
-  { cle: 'm6', de: 'compta@jardin.test', sujet: 'Facture entretien', date: '2026-01-28', pieces: [piece('Entretien.pdf', await facture('Jardin Vert', 3, '28/01/2026', '75,00'))] },
+  { cle: 'm6', de: 'compta@jardin.test', sujet: 'Facture entretien', date: '2026-01-28', pieces: [piece('Receipt-3.pdf', await facture('Jardin Vert paiement', 3, '28/01/2026', '75,00')), piece('Invoice-3.pdf', await facture('Jardin Vert', 3, '28/01/2026', '75,00'))] },
   { cle: 'm7', de: 'pub@boutique.test', sujet: 'Facture offerte !', date: '2026-01-29' },
   { cle: 'm8', de: 'factures@gazduport.test', sujet: 'Votre facture de février', date: '2026-02-02', rate: 'lien en panne' },
 ];

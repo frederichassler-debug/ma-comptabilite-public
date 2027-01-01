@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { rejouer } from '../src/coeur/journal.js';
 import { analyserFacture } from '../src/coeur/factures.js';
-import { aTelecharger, cleRegle, dateRetenue, dejaLa, destination, expediteursInconnus, peutPrendre, regleMail, reglesActives } from '../src/coeur/mails.js';
+import { aTelecharger, cleRegle, dateRetenue, dejaLa, destination, expediteursInconnus, peutPrendre, regleMail, reglesActives, sansRecuEnDouble } from '../src/coeur/mails.js';
 
 const etat = (...l) => rejouer(l.map((x, i) => ({ id: `e${i}`, t: `2026-03-01T10:00:00.${String(i).padStart(3, '0')}Z`, ...x }))).mail;
 const doc = (id, fournisseur, date, montant, x = {}) => ({ id, fournisseur, date, total: { montant, sur: true }, ...x });
@@ -74,4 +74,12 @@ test('plusieurs ordinateurs : chacun peut prendre un mail, sans se précipiter',
   assert.deepEqual([p(20), p(40), p(4, { date: '2026-03-01' }), p(5, { date: '2026-03-01' })], [false, true, false, true]);
   const recu = (issue) => ({ type: 'mail-recu', mail: 'a', valeurs: { issue } });
   assert.equal(etat(recu('attente'), recu('fait'), recu('attente')).recus.a.issue, 'fait');
+});
+
+test('facture et reçu du même achat dans un mail : la facture seule', () => {
+  const p = (nom, montant) => ({ nom, lu: montant && { total: { montant } } }), noms = (...l) => sansRecuEnDouble(l).map((x) => x.nom);
+  assert.deepEqual(noms(p('Invoice-1.pdf', 2400), p('Receipt-9.pdf', 2400)), ['Invoice-1.pdf']);
+  assert.deepEqual(noms(p('Reçu.pdf'), p('Facture.pdf', 2400)), ['Facture.pdf']);
+  assert.deepEqual(noms(p('Invoice-1.pdf', 2400), p('Receipt-9.pdf', 700)), ['Invoice-1.pdf', 'Receipt-9.pdf']);
+  assert.deepEqual(noms(p('Receipt-9.pdf', 2400), p('Conditions.pdf')), ['Receipt-9.pdf', 'Conditions.pdf']);
 });

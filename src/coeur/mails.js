@@ -46,6 +46,12 @@ export function dejaLa({ id, lu, fournisseur, docs, recus }) {
   return docs.find((d) => !pris.has(d.id) && !d.ticketCarte && d.total?.montant === lu.total.montant && d.date && Math.abs(ecartJours(d.date, lu.date)) <= 3 && (normaliser(d.fournisseur) === normaliser(fournisseur) || memeFournisseur(d.fournisseur, fournisseur))) ?? null;
 }
 
+/** Un même mail joint parfois la facture et son reçu de paiement : la facture suffit. Un reçu d'un autre montant est gardé. */
+export function sansRecuEnDouble(pieces) {
+  const total = (p) => p.lu?.total?.montant, factures = pieces.filter((p) => /invoice|facture/i.test(p.nom));
+  return pieces.filter((p) => factures.includes(p) || !/receipt|re[cç]u/i.test(p.nom.normalize('NFC')) || !factures.some((f) => total(f) == null || total(p) == null || total(f) === total(p)));
+}
+
 const MINUTE = 60000;
 /**
  * Plusieurs ordinateurs lisent les mêmes boîtes. Avant de prendre un mail, chacun laisse aux réponses des autres le temps d'arriver par iCloud.

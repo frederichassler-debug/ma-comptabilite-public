@@ -9,7 +9,7 @@ import { appliquer, calculer, compteDuNumero, idReleve, releveConnu, rejouer, tr
 
 import { lire2035 } from './coeur/fiscal.js';
 import { deplacements, familleDe } from './coeur/deplacement.js';
-import { aTelecharger, cleRegle, dateRetenue, dejaLa, destination, peutPrendre, regleMail, reglesActives } from './coeur/mails.js';
+import { aTelecharger, cleRegle, dateRetenue, dejaLa, destination, peutPrendre, regleMail, reglesActives, sansRecuEnDouble } from './coeur/mails.js';
 import { pairesPossibles, estDepot, proposerClassement } from './coeur/classement.js';
 
 const VERSION_LECTURE = 2, LECTURE_RELEVES = 2; // à augmenter quand la lecture change, pour tout relire
@@ -534,18 +534,19 @@ async function recevoir(c) {
   }
   let ranges = 0, dernier = null;
   for (const p of pieces) {
-    const id = empreinte(p.octets);
-    let lu = null;
     // pdf.js garde pour lui le tableau qu'on lui donne : il reçoit une copie.
-    try { const pdf = await ouvrirPdf(p.octets.slice()); try { lu = analyserFacture({ relatif: p.nom, nom: p.nom }, texteDesPages(await pagesDeTexte(pdf, 6))); } finally { pdf.destroy(); } } catch (err) { console.error(err); }
+    try { const pdf = await ouvrirPdf(p.octets.slice()); try { p.lu = analyserFacture({ relatif: p.nom, nom: p.nom }, texteDesPages(await pagesDeTexte(pdf, 6))); } finally { pdf.destroy(); } } catch (err) { console.error(err); }
+  }
+  for (const { nom, octets, lu } of sansRecuEnDouble(pieces)) {
+    const id = empreinte(octets);
     const la = dejaLa({ id, lu: lu?.vide ? null : lu, fournisseur: regle.fournisseur, docs: M.docs, recus: M.e.mail.recus });
     if (la) { dernier ??= { issue: 'doublon', doc: la.id }; continue; }
     const date = dateRetenue(lu?.date, base.date), annee = date.slice(0, 4);
     await chargerDossiers(annee);
     // Un nom tel que « 3f2a…-….pdf » ne dit rien : le sujet du mail parle mieux.
-    const objet = /^[0-9a-f-]{20,}\.pdf$|^facture\.pdf$/i.test(p.nom) ? c.sujet : p.nom;
+    const objet = /^[0-9a-f-]{20,}\.pdf$|^facture\.pdf$/i.test(nom) ? c.sujet : nom;
     const vers = destination({ date, dateMail: base.date, fournisseur: regle.fournisseur, objet, dossiers: M.dossiers[annee], fichiers: M.fichiersPro });
-    await api.mailRanger(M.e.reglages.racine, vers, enBase64(p.octets));
+    await api.mailRanger(M.e.reglages.racine, vers, enBase64(octets));
     M.fichiersPro.push(vers);
     ranges++;
     dernier = { issue: 'range', doc: id, vers };
