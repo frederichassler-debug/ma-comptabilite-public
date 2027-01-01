@@ -15,7 +15,7 @@ import { pairesPossibles, estDepot, proposerClassement } from './coeur/classemen
 import { reprendreAncien } from './coeur/impression.js';
 import { fournisseursRetenus } from './coeur/fournisseurs.js';
 
-const VERSION_LECTURE = 2, LECTURE_RELEVES = 2, LECTURE_FACTURES = 3; // à augmenter quand la lecture change, pour tout relire
+const VERSION_LECTURE = 2, LECTURE_RELEVES = 2, LECTURE_FACTURES = 4; // à augmenter quand la lecture change, pour tout relire
 
 export const M = {
   e: null, evenements: [], statuts: new Map(), cartes: [], aControler: [], doublons: new Map(), fournisseurs: new Map(), docs: [], docsParId: new Map(), racine: null,

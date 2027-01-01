@@ -49,6 +49,13 @@ test('rangement : dossier existant, année de la facture, jamais un nom déjà p
   assert.deepEqual([dateRetenue('2025-12-31', '2026-01-02'), dateRetenue('2024-12-31', '2026-01-02'), dateRetenue('2026-02-02', '2026-01-02'), dateRetenue(null, '2026-01-02')], ['2025-12-31', '2026-01-02', '2026-01-02', '2026-01-02']);
 });
 
+test('facture en anglais : date lue, et reconnue quand elle était déjà dans le dossier', () => {
+  const lire = (relatif) => analyserFacture({ relatif, nom: 'Invoice-X1.pdf' }, 'Invoice\nDate due April 2, 2026\nDate of issue March 3, 2026\n€12.00 due April 2, 2026\nSubtotal €10.00\nTotal €12.00\nAmount due €12.00');
+  const ancien = { id: 'a', ...lire('Pro/2026/Service Essai/Invoice-X1.pdf') };
+  assert.deepEqual([ancien.date, ancien.total.montant], ['2026-03-03', 1200]);
+  assert.equal(dejaLa({ id: 'b', lu: lire('Invoice-X1.pdf'), fournisseur: 'Service Essai', docs: [ancien], recus: {} })?.id, 'a');
+});
+
 test('à télécharger : la ligne part quand la facture arrive, une facture par mail', () => {
   const recu = (mail, date, issue = 'attente') => ({ type: 'mail-recu', mail, valeurs: { regle: 'r', fournisseur: 'Mobile Plus', date, sujet: 's', issue } });
   const m = etat(recu('a', '2026-01-15'), recu('b', '2026-02-15'), recu('c', '2026-02-15', 'range'), recu('d', '2026-02-16'), { type: 'mail-recu', mail: 'd', valeurs: { issue: 'fait' } });

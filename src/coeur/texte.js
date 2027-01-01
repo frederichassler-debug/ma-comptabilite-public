@@ -2,6 +2,9 @@
 
 export const MOIS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
 export const MOIS_CLE = { janvier: 1, janv: 1, fevrier: 2, fevr: 2, fev: 2, mars: 3, avril: 4, avr: 4, mai: 5, juin: 6, juillet: 7, juil: 7, aout: 8, septembre: 9, sept: 9, octobre: 10, oct: 10, novembre: 11, nov: 11, decembre: 12, dec: 12 };
+/** Mois anglais, reconnus à leurs trois premières lettres : les factures des services en ligne sont souvent en anglais. */
+const MOIS_ANGLAIS = /^(?:JAN(?:UARY)?|FEB(?:RUARY)?|MAR(?:CH)?|APR(?:IL)?|MAY|JUNE?|JULY?|AUG(?:UST)?|SEPT?(?:EMBER)?|OCT(?:OBER)?|NOV(?:EMBER)?|DEC(?:EMBER)?)$/;
+const moisAnglais = (s) => (MOIS_ANGLAIS.test(s.toUpperCase()) ? 1 + ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'].indexOf(s.slice(0, 3).toUpperCase()) : 0);
 
 /** Majuscules, sans accents, espaces simples. */
 export function normaliser(s) {
@@ -62,8 +65,13 @@ export function datesDansTexte(texte) {
   for (const m of texte.matchAll(/(?<!\d)(\d{1,2})\s?[/.-]\s?(\d{1,2})\s?[/.-]\s?(20\d{2}|\d{2})(?!\d)/g)) ajoute(faireDate(m[3], m[2], m[1]), m.index);
   for (const m of texte.matchAll(/(?<!\d)(20\d{2})[-_](\d{2})[-_](\d{2})(?!\d)/g)) ajoute(faireDate(m[1], m[2], m[3]), m.index);
   for (const m of texte.matchAll(/(?<!\d)(\d{1,2})(?:er)?\s+([A-Za-zéûôÉÛ]{3,9})\.?\s+(20\d{2})(?!\d)/g)) {
-    const mois = MOIS_CLE[normaliser(m[2]).toLowerCase()];
+    const mois = MOIS_CLE[normaliser(m[2]).toLowerCase()] ?? moisAnglais(m[2]);
     if (mois) ajoute(faireDate(m[3], mois, m[1]), m.index);
+  }
+  // « March 3, 2026 », « Mar 3rd, 2026 »
+  for (const m of texte.matchAll(/(?<![A-Za-z])([A-Za-z]{3,9})\.?\s+(\d{1,2})(?:st|nd|rd|th)?,\s*(20\d{2})(?!\d)/g)) {
+    const mois = moisAnglais(m[1]);
+    if (mois) ajoute(faireDate(m[3], mois, m[2]), m.index);
   }
   return out.sort((a, b) => a.index - b.index);
 }

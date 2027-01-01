@@ -21,6 +21,7 @@ test('dates', () => {
   assert.equal(lireDate('20260131120000'), '2026-01-31');
   assert.equal(lireDate('31/02/2026'), null);
   assert.deepEqual(datesDansTexte('Fait le 1er février 2026, dû le 15/03/26').map((d) => d.date), ['2026-02-01', '2026-03-15']);
+  assert.deepEqual(datesDansTexte('March 3, 2026 ; Apr. 4th, 2026 ; 5 May 2026 ; June 31, 2026 ; Lot 12, 2026 ; 3 mars 2026').map((d) => d.date), ['2026-03-03', '2026-04-04', '2026-05-05', '2026-03-03']);
 });
 
 test('numéros de compte', () => {
