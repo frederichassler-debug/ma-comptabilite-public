@@ -81,20 +81,26 @@ export function fournisseurDe({ relatif, nom }) {
   return n.match(/\d{4}-\d{2}-\d{2} (?:Facture et ticket CB|Facture|Ticket CB) (?:CB|Sans contact|Apple Pay|Espèces|Chèque) (?:Courses|Carburant|Restaurant|Santé|Maison|Autre)?\s*(.*?)\s*(?:\d[\d ]*[.,]\d{2} EUR)?(?: ?\(\d+\))?\.pdf$/i)?.[1] || null;
 }
 
+const RE_LIGNE_ECHEANCE = new RegExp(`\\d{1,2}[/.-]\\d{1,2}[/.-]\\d{2,4}\\s+${MOTIF_MONTANT}\\s*(€|EUR)?$`, 'i');
 /**
  * Échéancier : une date et un montant par ligne, au moins trois, espacées d'au moins trois semaines.
  * Une même page justifie alors plusieurs paiements, parfois de montants différents. Rend [] pour une facture ordinaire.
  */
 function echeancesLues(lignes, lire) {
   if (!/ECHEANCIER|CALENDRIER|(DATES?|TABLEAU) D(E |ES |.)?(PRELEVEMENT|ECHEANCE)|PROCHAIN(E?S) (PRELEVEMENT|ECHEANCE)/.test(normaliser(lignes.join(' ')))) return [];
-  const parDate = new Map();
-  for (const l of lignes) {
-    const dates = datesDansTexte(l), m = lire(l);
-    // Hors taxes, taxes puis TTC : le prélèvement est le plus grand.
-    if (dates.length === 1 && m.length && !parDate.has(dates[0].date)) parDate.set(dates[0].date, Math.max(...m));
-  }
-  const out = [...parDate].map(([date, montant]) => ({ date, montant })).sort((a, b) => a.date.localeCompare(b.date));
-  return out.length >= 3 && out.every((x, i) => !i || ecartJours(out[i - 1].date, x.date) >= 21) ? out : [];
+  const lues = (retenues) => {
+    const parDate = new Map();
+    for (const l of retenues) {
+      const dates = datesDansTexte(l), m = lire(l);
+      // Hors taxes, taxes puis TTC : le prélèvement est le plus grand.
+      if (dates.length === 1 && m.length && !parDate.has(dates[0].date)) parDate.set(dates[0].date, Math.max(...m));
+    }
+    const out = [...parDate].map(([date, montant]) => ({ date, montant })).sort((a, b) => a.date.localeCompare(b.date));
+    return out.length >= 3 && out.every((x, i) => !i || ecartJours(out[i - 1].date, x.date) >= 21) ? out : [];
+  };
+  const toutes = lues(lignes);
+  // Une phrase (« À effet du 12 mars, votre cotisation est de… ») se mêle parfois au tableau : on ne garde que les lignes finies par une date et un montant.
+  return toutes.length ? toutes : lues(lignes.filter((l) => RE_LIGNE_ECHEANCE.test(l)));
 }
 
 /** Jour de prélèvement écrit sur la facture : « sera prélevé sur votre compte au plus tard le 19/04/2025 ». Un seul jour, peu après la facture, sinon null. */

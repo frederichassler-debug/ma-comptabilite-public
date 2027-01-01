@@ -103,6 +103,8 @@ export function ligneHabituelle(op, { statut, fournisseur } = {}) {
 export function ligneDe(op, fiscal, contexte) {
   const cle = cleFiscale(op);
   if (fiscal.lignes[op.id]) return { ligne: fiscal.lignes[op.id], par: 'vous' };
+  // Dit personnel pour cette dépense précise : cela passe avant la réponse donnée pour le nom.
+  if (contexte?.statut?.raison === 'Dépense personnelle') return { ligne: 'perso', par: 'vous' };
   if (cle && fiscal.regles[cle]) return { ligne: fiscal.regles[cle], par: 'nom' };
   return { ligne: ligneHabituelle(op, contexte), par: 'habitude' };
 }

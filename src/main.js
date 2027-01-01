@@ -16,6 +16,7 @@ import { creerImpots } from './impots.js';
 import { creerMails } from './mails.js';
 import { creerImpression } from './impression.js';
 import { creerOutils } from './outils.js';
+import { creerSeries } from './series.js';
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -69,7 +70,7 @@ function aFaire() {
   }
   const seuls = M.maj ? sansFacture() : [];
   if (seuls.length) ajoute(`Retrouver ${pluriel(seuls.length, 'facture')}`, `Vous n’avez que le ticket CB. ${seuls.slice(0, 3).map((d) => `${d.fournisseur || d.nom}${d.total ? `, ${euros(d.total.montant)}` : ''}${d.date ? `, le ${dateFr(d.date, false)}` : ''}`).join('. ')}${seuls.length > 3 ? `. Et ${seuls.length - 3} de plus.` : '.'}`, [btn('Voir la liste', 'tickets', {}, true)]);
-  if (manquants.length) ajoute(`Retrouver ${pluriel(manquants.length, 'justificatif')}`, `${resume(manquants)} Total : ${euros(manquants.reduce((s, o) => s + Math.abs(o.montant), 0))}.`, [btn('Voir la liste', 'liste', { statut: 'manquant' }, true)]);
+  if (manquants.length) ajoute(`Retrouver ${pluriel(manquants.length, 'justificatif')}`, `${resume(manquants)} Total : ${euros(manquants.reduce((s, o) => s + Math.abs(o.montant), 0))}.`, [btn('Répondre en série', 'en-serie', {}, true), btn('Voir la liste', 'liste', { statut: 'manquant' })]);
   if (att.ecarts.length) {
     // Une seule demande, quel que soit le nombre de relevés : c'est le programme qui est en défaut.
     const n = att.ecarts.length, { f } = att.ecarts[0];
@@ -126,8 +127,8 @@ function filtrees(sansStatut = false) {
 const nomMois = (m) => `${MOIS[Number(m.slice(5)) - 1]} ${m.slice(0, 4)}`;
 
 function pro() {
-  const rub = [['operations', 'Opérations'], ['factures', 'Factures'], ['releves', 'Relevés'], ['classement', 'Classement'], ['mails', 'Mails'], ['impression', 'Impression']];
-  return `<div class="sous" role="group" aria-label="Rubriques">${rub.map(([k, t]) => `<button type="button" data-a="rubrique" data-r="${k}" aria-current="${V.rubrique === k}">${t}</button>`).join('')}</div>${V.rubrique === 'operations' || V.rubrique === 'factures' ? cartesBleues() : ''}${{ operations, factures, releves, classement, mails: courrier.vue, impression: impression.vue }[V.rubrique]()}`;
+  const rub = [['operations', 'Opérations'], ['series', 'En série'], ['factures', 'Factures'], ['releves', 'Relevés'], ['classement', 'Classement'], ['mails', 'Mails'], ['impression', 'Impression']];
+  return `<div class="sous" role="group" aria-label="Rubriques">${rub.map(([k, t]) => `<button type="button" data-a="rubrique" data-r="${k}" aria-current="${V.rubrique === k}">${t}</button>`).join('')}</div>${V.rubrique === 'operations' || V.rubrique === 'factures' ? cartesBleues() : ''}${{ operations, series: series.vue, factures, releves, classement, mails: courrier.vue, impression: impression.vue }[V.rubrique]()}`;
 }
 
 // ---------- Cartes bleues ----------
@@ -489,6 +490,10 @@ const impression = creerImpression({ aujourdhui,
   aller: () => { V.onglet = 'pro'; V.rubrique = 'impression'; rendre(); scrollTo(0, 0); },
 });
 
+// ---------- Réponses en série ----------
+
+const series = creerSeries({ M, operations: suivies, noter, rendre: () => rendre(), dire: (t) => dire(t), esc, btn, pluriel });
+
 // ---------- Actions ----------
 
 let minuterie;
@@ -499,6 +504,7 @@ const actions = {
   onglet: ({ o }) => { V.onglet = o; V.tout = false; rendre(); $('#vue').focus({ preventScroll: true }); scrollTo(0, 0); },
   rubrique: ({ r }) => { V.rubrique = r; V.tout = false; rendre(); },
   liste: ({ statut }) => { Object.assign(V, { onglet: 'pro', rubrique: 'operations', statut, mois: '', compte: '', fournisseur: '', mode: '', cherche: '', tout: false }); rendre(); scrollTo(0, 0); },
+  'en-serie': () => { V.onglet = 'pro'; V.rubrique = 'series'; rendre(); scrollTo(0, 0); },
   tickets: () => { Object.assign(V, { onglet: 'pro', rubrique: 'factures', mois: '', compte: '', fournisseur: '', etat: 'tickets', cherche: '', tout: false }); rendre(); scrollTo(0, 0); },
   async nature({ doc, nature }) {
     await noter({ type: 'nature', doc, nature });
@@ -594,7 +600,7 @@ const actions = {
   },
 };
 
-Object.assign(actions, activite.actions, impots.actions, courrier.actions, outils.actions, impression.actions);
+Object.assign(actions, activite.actions, impots.actions, courrier.actions, outils.actions, impression.actions, series.actions);
 /** Lit les dossiers, puis les boîtes mail si c'est l'heure. */
 const passage = async () => { await actualiser(); await mails.relever(); };
 
@@ -612,6 +618,7 @@ document.addEventListener('input', (ev) => {
 });
 document.addEventListener('change', async (ev) => {
   const t = ev.target, d = t.dataset;
+  if (series.cocher(t)) return;
   if (d.k === 'annee') { K.annee = t.value; rendre(); }
   else if (d.k === 'seul') { await rangementSeul.regler(t.checked); dire(t.checked ? 'Les prochaines factures se rangeront seules.' : 'Rangement automatique coupé.'); if (t.checked) actualiser(); }
   else if (d.coche) { K.decochees[t.checked ? 'delete' : 'add'](d.coche); rendre(); }
@@ -620,7 +627,7 @@ document.addEventListener('change', async (ev) => {
   else if (d.numero) { await noter({ type: 'numero', numero: d.numero, compte: t.value }); dire('Ce choix vaut pour les prochains relevés. Ceux déjà importés restent où ils sont.'); }
   else if (d.r === 'debutSuivi' && t.value) { await noter({ type: 'reglage', valeurs: { debutSuivi: t.value } }); actualiser(); }
 });
-document.addEventListener('toggle', (ev) => { if (ev.target.id === 'cartes') V.cartes = ev.target.open; const l = ev.target.dataset?.lot; if (l) K.ouverts[ev.target.open ? 'add' : 'delete'](l); }, true);
+document.addEventListener('toggle', (ev) => { if (ev.target.id === 'cartes') V.cartes = ev.target.open; series.ouvrir(ev.target); const l = ev.target.dataset?.lot; if (l) K.ouverts[ev.target.open ? 'add' : 'delete'](l); }, true);
 document.addEventListener('submit', async (ev) => { ev.preventDefault();
   if (ev.target.dataset.form === 'correction') {
     const { date, fournisseur, montant } = ev.target, m = montantSaisi(montant.value);

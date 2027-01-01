@@ -66,15 +66,15 @@ export function appliquer(e, ev) {
     case 'decision': {
       const d = { rejets: e.decisions[ev.op]?.rejets ?? [] };
       if (ev.choix === 'rejet') d.rejets = [...new Set([...d.rejets, ev.doc])];
-      else if (ev.choix !== 'annuler') Object.assign(d, { choix: ev.choix, doc: ev.doc, raison: ev.raison, ...(ev.pourboire ? { pourboire: ev.pourboire } : {}) });
+      else if (ev.choix !== 'annuler') Object.assign(d, { choix: ev.choix, doc: ev.doc, raison: ev.raison, ...(ev.pourboire ? { pourboire: ev.pourboire } : {}), ...(ev.serie ? { serie: ev.serie } : {}) });
       e.decisions[ev.op] = d;
       if (ev.choix === 'piece' && ev.fournisseur && ev.libelle && cleLibelle(ev.libelle)) (e.alias[cleLibelle(ev.libelle)] ??= new Set()).add(normaliser(ev.fournisseur));
       break;
     }
     case 'regle': {
       const r = e.regles.find((x) => normaliser(x.mots) === normaliser(ev.mots));
-      if (r) Object.assign(r, { actif: ev.actif !== false, raison: ev.raison ?? r.raison });
-      else e.regles.push({ mots: ev.mots, raison: ev.raison || 'Votre règle', actif: ev.actif !== false });
+      if (r) Object.assign(r, { actif: ev.actif !== false, raison: ev.raison ?? r.raison, serie: ev.serie });
+      else e.regles.push({ mots: ev.mots, raison: ev.raison || 'Votre règle', actif: ev.actif !== false, serie: ev.serie });
       break;
     }
     case 'classement': {
