@@ -12,6 +12,8 @@ export const REGLES_DEPART = [
   { mots: 'CARMF', raison: 'Cotisation' },
   { mots: 'DGFIP', raison: 'Impôt' },
   { mots: 'DIRECTION GENERALE DES FINANCES', raison: 'Impôt' },
+  // Le même nom, coupé par la banque.
+  { mots: 'DIRECTION GENERALE DES FINA', raison: 'Impôt' },
   { mots: 'TRESOR PUBLIC', raison: 'Impôt' },
   { mots: 'IMPOT', raison: 'Impôt' },
   { mots: 'COTIS CARTE', raison: 'Frais bancaires' },
@@ -187,9 +189,9 @@ function montantsMalLus(depenses, pieces, rejete) {
   return liens.filter((l) => nb.get(l.d) === 1 && nb.get(l.doc) === 1);
 }
 
-/** L'échéance d'un échéancier que cette dépense a payée : même montant, le jour prévu ou peu après. */
+/** L'échéance d'un échéancier que cette dépense a payée : même montant, le jour prévu ou après. Les premières de l'année passent parfois avec trois semaines de retard. */
 export function echeanceDe(op, doc) {
-  const proches = (doc?.echeances ?? []).filter((x) => x.montant === -op.montant && ecartJours(x.date, op.date) >= -3 && ecartJours(x.date, op.date) <= 10);
+  const proches = (doc?.echeances ?? []).filter((x) => x.montant === -op.montant && ecartJours(x.date, op.date) >= -3 && ecartJours(x.date, op.date) <= 25);
   return proches.sort((a, b) => Math.abs(ecartJours(a.date, op.date)) - Math.abs(ecartJours(b.date, op.date)))[0] ?? null;
 }
 
@@ -198,7 +200,8 @@ function comparerPrets(depense, piece) {
   if (doc.echeances?.length) {
     const e = echeanceDe(depense.op, doc);
     if (e) {
-      const reconnu = fournisseurReconnu(depense, piece), prevu = `Échéancier, prélèvement prévu le ${dateFr(e.date)}.`;
+      const reconnu = fournisseurReconnu(depense, piece), retard = ecartJours(e.date, depense.op.date), prevu = `Échéancier, prélèvement prévu le ${dateFr(e.date)}.`;
+      if (retard > 10) return reconnu ? { statut: 'verifier', raison: `${prevu} Il est passé ${retard} jours plus tard.`, score: 200 - retard, exact: true, echeance: e.date } : null;
       // La facture du mois, si elle existe, passe devant l'échéancier.
       return { statut: reconnu ? 'justifie' : 'verifier', raison: reconnu ? prevu : `${prevu} Le fournisseur n’est pas reconnu.`, score: (reconnu ? 1300 : 200) - Math.abs(ecartJours(e.date, depense.op.date)), exact: true, echeance: e.date };
     }
@@ -224,7 +227,9 @@ function comparerPrets(depense, piece) {
   if (carte && doc.prelevement && !memeFournisseur) return null;
   // Une facture (eau, amende, cantine…) se règle parfois en ligne, par carte, plusieurs semaines après sa date.
   const regleePlusTard = carte && exact && memeFournisseur && !doc.ticketCarte && jours > 12 && jours <= 62;
-  const possible = prevu !== null || jours === null || regleePlusTard || (carte ? Math.abs(jours) <= 12 : jours >= -12 && jours <= 62);
+  // En ligne, la facture est parfois datée de l'envoi, plusieurs semaines après la commande payée.
+  const factureePlusTard = carte && exact && memeFournisseur && !doc.ticketCarte && jours < -12 && jours >= -31 && /DATE DE (LA )?COMMANDE/.test(normaliser(doc.entete ?? ''));
+  const possible = prevu !== null || jours === null || regleePlusTard || factureePlusTard || (carte ? Math.abs(jours) <= 12 : jours >= -12 && jours <= 62);
   if (!possible) return null;
 
   const gap = prevu !== null ? Math.abs(prevu) : jours === null ? 40 : Math.abs(jours);
@@ -238,6 +243,25 @@ function comparerPrets(depense, piece) {
   if (!statut) return null;
   const score = (statut === 'justifie' ? 1000 : 0) + (exact ? 300 : present ? 200 : 0) + (memeFournisseur ? 150 : 0) + (bonne ? 100 : 0) - gap;
   return { statut, raison, score, exact };
+}
+
+/**
+ * Deux factures du même fournisseur payées ensemble : aucune ne fait le montant, leur somme si.
+ * Rien n'est proposé s'il y a deux possibilités, ou si une des factures pourrait aller avec deux paiements.
+ */
+function facturesReunies(depenses, pieces, rejete) {
+  const liens = [];
+  for (const d of depenses) {
+    const proches = pieces.filter((p) => {
+      const jours = p.jour === null ? null : d.jour - p.jour, { doc } = p;
+      return jours !== null && (d.carte ? Math.abs(jours) <= 12 : jours >= -5 && jours <= 45) && doc.total && !doc.total.devine && doc.total.montant < d.du && !doc.ticketCarte && !doc.echeances?.length && !rejete(d.op, doc) && fournisseurReconnu(d, p);
+    });
+    const paires = proches.flatMap((a, i) => proches.slice(i + 1).filter((b) => a.doc.total.montant + b.doc.total.montant === d.du && Math.abs(a.jour - b.jour) <= 15).map((b) => [a.doc, b.doc]));
+    if (paires.length === 1) liens.push({ d, docs: paires[0].sort((a, b) => b.total.montant - a.total.montant) });
+  }
+  const nb = new Map();
+  for (const l of liens) for (const x of l.docs) nb.set(x, (nb.get(x) ?? 0) + 1);
+  return liens.filter((l) => l.docs.every((x) => nb.get(x) === 1));
 }
 
 /**
@@ -332,6 +356,10 @@ export function rapprocher(operations, docs, { decisions = {}, regles = REGLES_D
   const seules = reste.filter((op) => !res.has(op.id)).map((op) => preparerOperation(op, alias));
   for (const { d, doc } of montantsMalLus(seules, pieces.filter((p) => !pris.has(p.doc.id)), (op, doc) => (decisions[op.id]?.rejets ?? []).includes(doc.id))) {
     res.set(d.op.id, { statut: 'verifier', doc: doc.id, raison: montantsDifferents(doc.total.montant, d.du, d.op, doc), malLu: true });
+  }
+  const proposees = new Set([...res.values()].map((s) => s.doc)), refusee = (op, doc) => (decisions[op.id]?.rejets ?? []).includes(doc.id);
+  for (const { d, docs: [a, b] } of facturesReunies(seules.filter((d) => !res.has(d.op.id)), pieces.filter((p) => !pris.has(p.doc.id) && !proposees.has(p.doc.id)), refusee)) {
+    res.set(d.op.id, { statut: 'verifier', doc: a.id, raison: `Deux factures payées ensemble : ${euros(a.total.montant)} et ${euros(b.total.montant)}.` });
   }
   for (const op of reste) if (!res.has(op.id)) res.set(op.id, { statut: 'manquant' });
   for (const [op, docs] of ajoutees) res.get(op).jointes = docs;

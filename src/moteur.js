@@ -15,7 +15,7 @@ import { pairesPossibles, estDepot, proposerClassement } from './coeur/classemen
 import { reprendreAncien } from './coeur/impression.js';
 import { fournisseursRetenus } from './coeur/fournisseurs.js';
 
-const VERSION_LECTURE = 2, LECTURE_RELEVES = 2; // à augmenter quand la lecture change, pour tout relire
+const VERSION_LECTURE = 2, LECTURE_RELEVES = 2, LECTURE_FACTURES = 3; // à augmenter quand la lecture change, pour tout relire
 
 export const M = {
   e: null, evenements: [], statuts: new Map(), cartes: [], aControler: [], doublons: new Map(), fournisseurs: new Map(), docs: [], docsParId: new Map(), racine: null,
@@ -252,8 +252,8 @@ export async function aideReleve(f) {
 
 // ---------- Factures ----------
 
-// Lue avant que le programme connaisse les échéanciers. Les scans, longs à lire, ne sont pas repris.
-const aRelire = (lu) => !lu.scan && (!lu.echeances || lu.carte === undefined || lu.prelevement === undefined);
+// Lue par une version qui comprenait moins bien les échéanciers. Les scans, longs à lire, ne sont pas repris.
+const aRelire = (lu) => !lu.scan && lu.lecture !== LECTURE_FACTURES;
 
 async function lireFactures(fichiers) {
   const docs = new Map(), scans = [], cartes = [];
@@ -277,7 +277,7 @@ async function lireFactures(fichiers) {
         if (dejaLus.has(id)) lu = { ...dejaLus.get(id), ...selonNomClasse(f.nom) };
         else {
           const pdf = await ouvrirPdf(octets);
-          try { lu = { id, ...analyserFacture(f, texteDesPages(await pagesDeTexte(pdf, 6))) }; } finally { pdf.destroy(); }
+          try { lu = { id, ...analyserFacture(f, texteDesPages(await pagesDeTexte(pdf, 6))), lecture: LECTURE_FACTURES }; } finally { pdf.destroy(); }
           lu.scan = lu.vide;
         }
         cache.fichiers[cle] = lu; cacheChange = true;
