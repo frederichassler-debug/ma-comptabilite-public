@@ -1,5 +1,6 @@
 // Lecture d'une facture : montants, date et fournisseur, à partir du texte, du nom et du dossier.
 import { normaliser, lireMontant, datesDansTexte, ecartJours, MOTIF_MONTANT } from './texte.js';
+import { lireCarte } from './cartes.js';
 
 const GENERIQUES = /^(FACTURES?|PRO|PERSO|SCI|\d{4}|FACTURETTES?|NUMERISATIONS? ?(DE )?FACTURES?|TICKETS?( CB)?|SCANS?|DIVERS|AUTRES?|(A )?MENSUELLES?|ESPECES|JANVIER|FEVRIER|MARS|AVRIL|MAI|JUIN|JUILLET|AOUT|SEPTEMBRE|OCTOBRE|NOVEMBRE|DECEMBRE|\d{1,2}([ ._-].*)?)$/;
 
@@ -77,7 +78,7 @@ export function fournisseurDe({ relatif, nom }) {
   // « Pro Facturettes 2026-12-08 Ticket CB CB Carburant Station Azur 50,00 EUR.pdf »
   const n = nom.normalize('NFC');
   if (!/\d{4}-\d{2}-\d{2} (Facture|Ticket CB|Dépôt)/.test(n)) return fournisseurDuNom(nom);
-  return n.match(/\d{4}-\d{2}-\d{2} (?:Facture et ticket CB|Facture|Ticket CB) (?:CB|Sans contact|Apple Pay|Espèces|Chèque) (?:Courses|Carburant|Restaurant|Santé|Maison|Autre)?\s*(.*?)\s*(?:\d[\d ]*[.,]\d{2} EUR)?\.pdf$/i)?.[1] || null;
+  return n.match(/\d{4}-\d{2}-\d{2} (?:Facture et ticket CB|Facture|Ticket CB) (?:CB|Sans contact|Apple Pay|Espèces|Chèque) (?:Courses|Carburant|Restaurant|Santé|Maison|Autre)?\s*(.*?)\s*(?:\d[\d ]*[.,]\d{2} EUR)?(?: ?\(\d+\))?\.pdf$/i)?.[1] || null;
 }
 
 /**
@@ -151,5 +152,6 @@ export function analyserFacture({ relatif, nom }, texte) {
 
   const fournisseur = fournisseurDe({ relatif, nom });
   if (selonNomClasse(nom)) ({ date, total } = selonNomClasse(nom));
-  return { total, montants, echeances: echeancesLues(lignes, lire), date, fournisseur, entete: normaliser(lignes.slice(0, 40).join(' ')).slice(0, 2500), vide: normaliser(texte).length < 25 || illisible(texte) || (!montants.length && texte.length < 400) };
+  const { carte, faibles: cartesFaibles } = lireCarte(texte);
+  return { carte, cartesFaibles, total, montants, echeances: echeancesLues(lignes, lire), date, fournisseur, entete: normaliser(lignes.slice(0, 40).join(' ')).slice(0, 2500), vide: normaliser(texte).length < 25 || illisible(texte) || (!montants.length && texte.length < 400) };
 }

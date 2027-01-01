@@ -18,7 +18,7 @@ export function etatInitial() {
   return {
     reglages: { racine: null, debutSuivi: '2026-01-01', rythmes: {} },
     numeros: {}, releves: [], operations: [], decisions: {}, regles: REGLES_DEPART.map((r) => ({ ...r })),
-    reports: {}, recus: {}, alias: {}, classements: [], deplacements: [], laissees: {}, corrections: {}, natures: {}, liens: {}, refus: {},
+    reports: {}, recus: {}, alias: {}, classements: [], deplacements: [], laissees: {}, corrections: {}, natures: {}, liens: {}, refus: {}, cartes: {}, cote: {},
     activite: activiteInitiale(), fiscal: fiscalInitial(), mail: mailInitial(), impression: impressionInitiale(),
   };
 }
@@ -105,6 +105,10 @@ export function appliquer(e, ev) {
       if (ev.reponse) e.liens[ev.ticket] = ev.facture;
       else if (ev.reponse === false) e.refus[`${ev.ticket}|${ev.facture}`] = true;
       break;
+    // À qui est cette carte bleue : un compte suivi, 'perso' ou 'ignorer'. Rien : le programme décide d'après les paiements.
+    case 'carte': if (ev.a) e.cartes[ev.carte] = ev.a; else delete e.cartes[ev.carte]; break;
+    // Ticket dont vous ne vous souvenez pas : il attend à part, sans rappel.
+    case 'cote': if (ev.actif === false) delete e.cote[ev.doc]; else e.cote[ev.doc] = ev.t; break;
     case 'laisser': e.laissees[ev.doc] = ev.actif !== false; break;
     case 'report': e.reports[ev.compte] = ev.jusquau; break;
     case 'recu': e.recus[`${ev.compte}|${ev.fin}`] = true; break;

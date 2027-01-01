@@ -9,7 +9,7 @@ export function creerImpression({ M, mails, api, noter, rendre, dire, aller, esc
   // sortie : ce qui vient de partir et attend votre réponse. Rien n'est noté « imprimé » avant elle.
   const S = { decochees: new Set(), occupe: '', sortie: null, suite: [], mois: '', nbPages: new Map(), compte: false };
   const p = () => M.e.impression, annee = () => Number(aujourdhui().slice(0, 4));
-  const liste = () => (M.maj ? aImprimer(M.docs, p(), annee()) : []);
+  const liste = () => (M.maj ? aImprimer(M.docs.filter((d) => !M.doublons.has(d.id)), p(), annee()) : []);
   const cochees = () => liste().filter((x) => !S.decochees.has(x.doc.id));
   const nomMois = (m) => `${MOIS[Number(m.slice(5)) - 1]} ${m.slice(0, 4)}`;
 

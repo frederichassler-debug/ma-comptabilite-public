@@ -3,9 +3,9 @@ import '@fontsource/libre-franklin/400.css';
 import '@fontsource/libre-franklin/500.css';
 import '@fontsource/libre-franklin/600.css';
 import { api } from './api.js';
-import { M, demarrer, actualiser, noter, surChangement, aujourdhui, relevesEnAttente, relevesNonReconnus, propositions, reprendre, chargerDossiers, anneesClassables, classer, annulerClassement, effacerOriginaux, rangementSeul, placeDansFactures, deplacer, annulerDeplacement, importerReleves, ajouterReleve, aideReleve, surAvancement, geste, chercher2035, mails, telecharges, fournisseurRetenu } from './moteur.js';
+import { M, demarrer, actualiser, noter, surChangement, aujourdhui, relevesEnAttente, relevesNonReconnus, propositions, reprendre, chargerDossiers, anneesClassables, classer, annulerClassement, effacerOriginaux, rangementSeul, placeDansFactures, deplacer, annulerDeplacement, importerReleves, ajouterReleve, aideReleve, surAvancement, geste, chercher2035, mails, telecharges, fournisseurRetenu, carteDuDoc } from './moteur.js';
 import { euros, dateFr, dateCourte, ajouterJours, ecartJours, normaliser, MOIS } from './coeur/texte.js';
-import { STATUTS, MODES, echeanceDe, ticketsAControler, ticketsSansFacture, pourboireProbable, jourOperation, cleLibelle, estVersementEspeces, modePaiement } from './coeur/rapprochement.js';
+import { STATUTS, MODES, echeanceDe, ticketsSansFacture, pourboireProbable, jourOperation, cleLibelle, estVersementEspeces, modePaiement } from './coeur/rapprochement.js';
 import { relevesADemander, relevesParMois, nomPeriode, trousDeSolde } from './coeur/rappels.js';
 import { comptesSuivis, soldeCompte } from './coeur/journal.js';
 import { ouvrirPdf, dessiner } from './pdf.js';
@@ -62,6 +62,11 @@ function aFaire() {
   if (verifier.length) ajoute(`Vérifier ${pluriel(verifier.length, 'pièce')}`, resume(verifier), [btn('Vérifier une par une', 'serie', { statut: 'verifier' }, true), btn('Voir la liste', 'liste', { statut: 'verifier' })]);
   const tickets = M.maj ? aControler() : [];
   if (tickets.length) ajoute(`Contrôler ${pluriel(tickets.length, 'ticket')} de carte`, 'Aucun paiement au même montant sur vos relevés : le montant ou la date inscrits au moment du scan sont peut-être faux.', [btn('Voir la liste', 'controler', {}, true)]);
+  for (const c of M.maj ? M.cartes.filter((x) => x.connue && !x.a) : []) {
+    const exemples = c.docs.slice(0, 3).map((id) => M.docsParId.get(id)).map((d) => `${d.fournisseur || d.nom}${d.date ? `, le ${dateFr(d.date, false)}` : ''}`);
+    ajoute(`À quel compte est la carte ${numeroCarte(c.carte)} ?`, `Elle a payé ${pluriel(c.docs.length, 'ticket')}, mais aucun paiement n’est retrouvé sur vos comptes pro. ${exemples.join('. ')}. Une seule réponse suffit pour tous ses tickets.`,
+      [...comptesSuivis(e).filter((k) => k.rythme !== 'aucun').map((k) => btn(k.nom, 'carte', { carte: c.carte, compte: k.id })), btn('C’est une carte perso', 'carte', { carte: c.carte, compte: 'perso' }), btn('Ne pas suivre cette carte', 'carte', { carte: c.carte, compte: 'ignorer' })]);
+  }
   const seuls = M.maj ? sansFacture() : [];
   if (seuls.length) ajoute(`Retrouver ${pluriel(seuls.length, 'facture')}`, `Vous n’avez que le ticket CB. ${seuls.slice(0, 3).map((d) => `${d.fournisseur || d.nom}${d.total ? `, ${euros(d.total.montant)}` : ''}${d.date ? `, le ${dateFr(d.date, false)}` : ''}`).join('. ')}${seuls.length > 3 ? `. Et ${seuls.length - 3} de plus.` : '.'}`, [btn('Voir la liste', 'tickets', {}, true)]);
   if (manquants.length) ajoute(`Retrouver ${pluriel(manquants.length, 'justificatif')}`, `${resume(manquants)} Total : ${euros(manquants.reduce((s, o) => s + Math.abs(o.montant), 0))}.`, [btn('Voir la liste', 'liste', { statut: 'manquant' }, true)]);
@@ -122,7 +127,28 @@ const nomMois = (m) => `${MOIS[Number(m.slice(5)) - 1]} ${m.slice(0, 4)}`;
 
 function pro() {
   const rub = [['operations', 'Opérations'], ['factures', 'Factures'], ['releves', 'Relevés'], ['classement', 'Classement'], ['mails', 'Mails'], ['impression', 'Impression']];
-  return `<div class="sous" role="group" aria-label="Rubriques">${rub.map(([k, t]) => `<button type="button" data-a="rubrique" data-r="${k}" aria-current="${V.rubrique === k}">${t}</button>`).join('')}</div>${{ operations, factures, releves, classement, mails: courrier.vue, impression: impression.vue }[V.rubrique]()}`;
+  return `<div class="sous" role="group" aria-label="Rubriques">${rub.map(([k, t]) => `<button type="button" data-a="rubrique" data-r="${k}" aria-current="${V.rubrique === k}">${t}</button>`).join('')}</div>${V.rubrique === 'operations' || V.rubrique === 'factures' ? cartesBleues() : ''}${{ operations, factures, releves, classement, mails: courrier.vue, impression: impression.vue }[V.rubrique]()}`;
+}
+
+// ---------- Cartes bleues ----------
+
+const numeroCarte = (c) => `•••• ${c}`;
+const aQui = (a) => ({ perso: 'perso', ignorer: 'non suivie' }[a] ?? (a ? nomCompte(a) : 'compte à trouver'));
+/** Les cartes vues sur les tickets, avec le compte qu'elles débitent. Une lecture isolée n'est pas montrée : c'est peut-être un chiffre mal lu. */
+function cartesBleues() {
+  const l = M.cartes.filter((c) => c.connue), pros = l.filter((c) => !['perso', 'ignorer'].includes(c.a));
+  if (!l.length) return '';
+  const resume = pros.map((c) => `<span class="carte-bleue"><b class="nb">${numeroCarte(c.carte)}</b> ${esc(aQui(c.a))}</span>`).join('') || '<span class="carte-bleue">aucune carte pro</span>';
+  return `<details class="cartes-bleues" id="cartes"${V.cartes ? ' open' : ''}><summary><span class="doux">Cartes bleues</span>${resume}</summary>
+    <p class="doux">Les quatre derniers chiffres sont lus sur vos tickets, le compte vient des paiements retrouvés. Un paiement par téléphone ou montre imprime souvent un autre numéro que la carte elle-même.</p>
+    ${l.map((c) => `<div class="ligne"><span><b class="nb">${numeroCarte(c.carte)}</b><br><span class="doux">${pluriel(c.docs.length, 'ticket')}, ${pluriel(c.payes, 'paiement retrouvé', 'paiements retrouvés')}${c.parVous ? ', compte choisi par vous' : ''}</span></span><label class="doux">Compte <select data-carte="${c.carte}">${option('', c.parVous ? 'Laisser le programme décider' : aQui(c.a), c.parVous ? c.a : '')}${comptesSuivis(M.e).map((k) => option(k.id, k.nom, c.parVous ? c.a : '')).join('')}${option('perso', 'Carte perso', c.parVous ? c.a : '')}${option('ignorer', 'Ne pas suivre', c.parVous ? c.a : '')}</select></label></div>`).join('')}</details>`;
+}
+/** Ce que la carte apprend sur un ticket sans paiement. */
+function indiceCarte(d) {
+  const c = carteDuDoc(d);
+  if (!c?.connue) return '';
+  if (c.a === 'perso') return ` Payé avec votre carte perso ${numeroCarte(c.carte)}.`;
+  return c.a && c.a !== 'ignorer' ? ` Payé avec votre carte pro ${numeroCarte(c.carte)}, ${nomCompte(c.a)}.` : ` Payé avec la carte ${numeroCarte(c.carte)}.`;
 }
 
 // Les mêmes choix servent dans les trois rubriques et se gardent de l'une à l'autre.
@@ -141,7 +167,7 @@ function filtres(dates, { fournisseur = true, mode = false, etat = false, cherch
     <label>Compte<select data-f="compte"><option value="">Tous</option>${comptesSuivis(M.e).map((c) => option(c.id, c.court, V.compte)).join('')}</select></label>
     ${fournisseur ? `<label>Fournisseur<select data-f="fournisseur"><option value="">Tous</option>${[...noms.values()].sort((a, b) => a.localeCompare(b, 'fr')).map((n) => option(n, n, noms.get(normaliser(V.fournisseur)))).join('')}</select></label>` : ''}
     ${mode ? `<label>Mode de paiement<select data-f="mode">${option('', 'Tous', V.mode)}${Object.entries(MODES).filter(([k]) => k === V.mode || suivies().some((o) => modePaiement(o) === k)).map(([k, t]) => option(k, t, V.mode)).join('')}</select></label>` : ''}
-    ${etat ? `<label>Paiement<select data-f="etat">${option('', 'Toutes les pièces', V.etat)}${option('libres', 'Sans paiement retrouvé', V.etat)}${option('rattachees', 'Rattachées', V.etat)}${option('tickets', 'Tickets CB sans facture', V.etat)}${option('controler', 'Tickets à contrôler', V.etat)}</select></label>` : ''}
+    ${etat ? `<label>Paiement<select data-f="etat">${option('', 'Toutes les pièces', V.etat)}${option('libres', 'Sans paiement retrouvé', V.etat)}${option('rattachees', 'Rattachées', V.etat)}${option('tickets', 'Tickets CB sans facture', V.etat)}${option('controler', 'Tickets à contrôler', V.etat)}${option('cote', 'Tickets mis de côté', V.etat)}${option('doubles', 'Tickets scannés deux fois', V.etat)}</select></label>` : ''}
     <label>Chercher<input type="search" data-f="cherche" placeholder="${cherche}" title="${cherche}" value="${esc(V.cherche)}"></label><span${actifs ? '' : ' style="visibility:hidden"'}>${btn('Tout effacer', 'effacer')}</span></div>`;
 }
 const LISTES = { operations: () => listeOperations(), factures: () => listeFactures(), releves: () => listeReleves() };
@@ -163,18 +189,22 @@ function listeOperations() {
 const docsUtilises = () => new Map([...M.statuts].filter(([, s]) => s.doc).flatMap(([op, s]) => [s.doc, s.ticket].filter(Boolean).map((d) => [d, { op, statut: s.statut }])));
 
 const sansFacture = () => ticketsSansFacture(M.docs, M.statuts, M.e.natures);
-const aControler = () => ticketsAControler(M.docs, M.statuts, M.e.operations);
+const aControler = () => M.aControler.filter((d) => !M.e.cote[d.id]);
+const misDeCote = () => M.aControler.filter((d) => M.e.cote[d.id]);
 function factures() { return `${filtres(M.docs.map((d) => d.date), { etat: true, cherche: 'Fichier ou montant' })}<div id="liste">${listeFactures()}</div>${piecesDeplacees()}`; }
 function listeFactures() {
   const u = docsUtilises(), q = normaliser(V.cherche), compteDe = V.compte && new Map(M.e.operations.map((o) => [o.id, o.compte]));
   const controler = V.etat === 'controler' && new Set(aControler().map((d) => d.id));
-  const tickets = V.etat === 'tickets' && new Set(sansFacture().map((d) => d.id)), parmi = controler || tickets;
+  const tickets = V.etat === 'tickets' && new Set(sansFacture().map((d) => d.id)), cote = V.etat === 'cote' && new Set(misDeCote().map((d) => d.id)), doubles = V.etat === 'doubles' && M.doublons, parmi = controler || tickets || cote || doubles;
   const voulues = M.docs.filter((d) => (!V.fournisseur || memeNom(d.fournisseur, V.fournisseur)) && (parmi ? parmi.has(d.id) : !V.etat || (V.etat === 'libres') !== u.has(d.id))
     && (!V.compte || compteDe.get(u.get(d.id)?.op) === V.compte) && (!q || normaliser(`${d.fournisseur || ''} ${d.nom} ${d.total ? chercheMontant(d.total.montant) : ''}`).includes(q)));
   const sansDate = V.mois ? voulues.filter((d) => !d.date).length : 0;
   const l = voulues.filter((d) => !V.mois || d.date?.startsWith(V.mois)).sort((a, b) => (b.date || '').localeCompare(a.date || ''));
   if (controler) return l.length ? `<p style="margin-bottom:14px">${pluriel(l.length, 'ticket')} sans paiement au même montant sur vos relevés. Ouvrez le ticket et comparez : corrigez le montant ou la date si besoin, puis validez. Si tout est juste, le paiement est peut-être sur un relevé pas encore importé. Le fichier n’est pas modifié.</p>
-  <div>${l.map((d) => formulaireCorrection({ ...d, montant: d.total.montant }, `<button type="button" class="lien" data-a="ouvrir" data-chemin="${esc(d.chemin)}">${esc(d.nom)}</button>`, 'Aucun paiement à ce montant')).join('')}</div>` : '<p>Aucun ticket à contrôler.</p>';
+  <div>${l.map((d) => formulaireCorrection({ ...d, montant: d.total.montant }, `<button type="button" class="lien" data-a="ouvrir" data-chemin="${esc(d.chemin)}">${esc(d.nom)}</button>`, `Aucun paiement à ce montant.${indiceCarte(d)}`, `${carteDuDoc(d)?.a === 'perso' ? btn('C’est une facture perso', 'deplacer', { chemin: d.chemin, famille: 'Perso' }) : ''}${btn('Mettre de côté', 'cote', { doc: d.id })}`)).join('')}</div>` : `<p>Aucun ticket à contrôler.${misDeCote().length ? ` ${pluriel(misDeCote().length, 'ticket mis', 'tickets mis')} de côté.` : ''}</p>`;
+  const lignes = (bouton, note) => `<div>${l.map((d) => `<div class="ligne"><div><p class="fort-t">${esc(d.fournisseur || 'Fournisseur inconnu')}, ${euros(d.total.montant)}, le ${dateFr(d.date)}</p><button type="button" class="lien libelle" data-a="ouvrir" data-chemin="${esc(d.chemin)}">${esc(d.nom)}</button><p class="doux">${note(d)}</p></div><div class="boutons">${bouton(d)}</div></div>`).join('')}</div>`;
+  if (cote) return l.length ? `<p style="margin-bottom:14px">Vous ne vous en souvenez pas encore : ces tickets restent ici, sans rappel. Si le paiement arrive sur un relevé, le programme les rattache tout seul.</p>${lignes((d) => btn('Reprendre', 'cote', { doc: d.id, actif: 'non' }), (d) => esc(indiceCarte(d).trim()))}` : '<p>Aucun ticket mis de côté.</p>';
+  if (doubles) return l.length ? `<p style="margin-bottom:14px">Même jour, même magasin et même montant qu’un ticket déjà rattaché, et un seul paiement à la banque : c’est le même ticket, scanné deux fois. Il n’est ni compté, ni classé, ni imprimé, et rien n’est effacé.</p>${lignes((d) => btn('Voir l’autre scan', 'ouvrir', { chemin: M.docsParId.get(M.doublons.get(d.id))?.chemin }), () => '')}` : '<p>Aucun ticket scanné deux fois.</p>';
   if (tickets) return l.length ? `<p style="margin-bottom:14px">Le ticket CB prouve le paiement, mais il manque la facture. Scannez-la ou rangez-la dans votre dossier Factures : elle rejoindra la dépense toute seule, et le ticket restera joint.</p>
   <div>${l.map((d) => `<div class="ligne"><div><p class="fort-t">${esc(d.fournisseur || 'Fournisseur inconnu')}, ${d.total ? euros(d.total.montant) : 'montant illisible'}${d.date ? `, le ${dateFr(d.date)}` : ''}</p><button type="button" class="lien libelle" data-a="ouvrir" data-chemin="${esc(d.chemin)}">${esc(d.nom)}</button></div><div class="boutons">${btn('Le ticket suffit', 'nature', { doc: d.id, nature: 'suffit' })}${btn('C’est la facture', 'nature', { doc: d.id, nature: 'facture' })}</div></div>`).join('')}</div>` : '<p>Aucune facture à retrouver.</p>';
   const libres = l.filter((d) => !u.has(d.id)), copies = l.filter((d) => d.copies.length).length;
@@ -330,7 +360,7 @@ function fiche() {
     <div style="display:flex;justify-content:space-between;gap:12px;align-items:flex-start"><h2 id="fiche-titre" class="nb">${euros(o.montant)}</h2>${btn('Fermer', 'fermer')}</div>
     <div>${marque(s.statut)} <span class="doux">${esc(s.raison || '')}</span></div>
     <dl><dt>Banque</dt><dd>${esc(o.libelle)}</dd><dt>Date</dt><dd>${dateFr(o.date)}</dd>${o.dateAchat && o.dateAchat !== o.date ? `<dt>Achat</dt><dd>${dateFr(o.dateAchat)}</dd>` : ''}<dt>Compte</dt><dd>${esc(nomCompte(o.compte))}</dd>
-    ${d ? `<dt>Pièce</dt><dd>${esc(d.fournisseur || d.nom)}</dd><dt>Date lue</dt><dd>${d.date ? dateFr(d.date) : 'illisible'}</dd>${echeance ? `<dt>Échéance</dt><dd class="fort-t">${euros(echeance.montant)}, prévue le ${dateFr(echeance.date)}</dd>` : `<dt>Total lu</dt><dd class="fort-t">${d.total ? euros(d.total.montant) : 'illisible'}</dd>`}` : ''}</dl>
+    ${d ? `<dt>Pièce</dt><dd>${esc(d.fournisseur || d.nom)}</dd><dt>Date lue</dt><dd>${d.date ? dateFr(d.date) : 'illisible'}</dd>${echeance ? `<dt>Échéance</dt><dd class="fort-t">${euros(echeance.montant)}, prévue le ${dateFr(echeance.date)}</dd>` : `<dt>Total lu</dt><dd class="fort-t">${d.total ? euros(d.total.montant) : 'illisible'}</dd>`}${carteDuDoc(d)?.connue ? `<dt>Carte</dt><dd class="nb" style="text-align:left">${numeroCarte(carteDuDoc(d).carte)}</dd>` : ''}` : ''}</dl>
     ${joint ? `<p>Ticket de carte joint : <button type="button" class="lien" data-a="ouvrir" data-chemin="${esc(joint.chemin)}">${esc(joint.nom)}</button></p><div>${btn('Séparer : deux achats différents', 'pas-ensemble', { ticket: joint.id, facture: d.id })}</div>` : ''}
     ${seul ? `<div class="bloc"><p class="fort-t">Ticket seul</p><p class="doux">C’est un ticket CB, pas la facture. Elle vous est réclamée dans « À faire ». Une fois scannée, elle viendra ici et le ticket restera joint.</p><div class="boutons">${btn('Le ticket suffit', 'nature', { doc: d.id, nature: 'suffit' })}${btn('C’est la facture', 'nature', { doc: d.id, nature: 'facture' })}</div></div>`
       : d && dep && !d.depot && s.doc === d.id && o.montant < 0 ? `<div>${btn(d.ticketSuffit ? 'Attendre quand même la facture' : 'C’est un ticket CB', 'nature', { doc: d.id, nature: 'ticket' })}</div>` : ''}
@@ -446,6 +476,8 @@ const actions = {
     else dire({ ticket: 'C’est noté : la facture vous sera réclamée.', suffit: 'C’est noté : la facture ne sera pas réclamée.', facture: 'C’est noté : cette pièce est la facture.' }[nature]);
   },
   statut: ({ statut }) => { V.statut = V.statut === statut ? '' : statut; rendre(); },
+  async carte({ carte, compte }) { await noter({ type: 'carte', carte, a: compte || null }); dire(compte ? `C’est noté pour la carte ${numeroCarte(carte)}.` : 'Le programme décide d’après les paiements.'); },
+  async cote({ doc, actif }) { await noter({ type: 'cote', doc, actif: actif !== 'non' }); dire(actif === 'non' ? 'Le ticket est de nouveau à contrôler.' : 'Mis de côté. Vous le retrouverez dans Pro › Factures, « Tickets mis de côté ».'); },
   controler: () => { actions.effacer(); V.etat = 'controler'; V.rubrique = 'factures'; actions.onglet({ o: 'pro' }); },
   effacer: () => { Object.assign(V, { mois: '', compte: '', fournisseur: '', mode: '', etat: '', cherche: '', tout: false }); rendre(); },
   'serie-liste': () => { const l = aVerifier().map((o) => o.id); if (l.length) ouvrirFiche(l[0], l); },
@@ -524,6 +556,7 @@ async function lancer(nom, donnees) { try { await actions[nom](donnees); } catch
 document.addEventListener('click', (ev) => { const b = ev.target.closest('[data-a]'); if (b) lancer(b.dataset.a, b.dataset); });
 document.addEventListener('keydown', (ev) => { if ((ev.key === 'Enter' || ev.key === ' ') && ev.target.matches('tr[data-a]')) { ev.preventDefault(); lancer('fiche', ev.target.dataset); } });
 document.addEventListener('input', (ev) => {
+  if (ev.target.dataset.carte) return lancer('carte', { carte: ev.target.dataset.carte, compte: ev.target.value });
   if (ev.target.dataset.f) { V[ev.target.dataset.f] = ev.target.value; V.tout = false; if (ev.target.type === 'search') redessinerListe(); else rendre(); }
   const corr = ev.target.closest('[data-form=correction], [data-form=paire]');
   if (corr) K.saisies[corr.dataset.doc] = Object.fromEntries(new FormData(corr));
@@ -539,7 +572,7 @@ document.addEventListener('change', async (ev) => {
   else if (d.numero) { await noter({ type: 'numero', numero: d.numero, compte: t.value }); dire('Ce choix vaut pour les prochains relevés. Ceux déjà importés restent où ils sont.'); }
   else if (d.r === 'debutSuivi' && t.value) { await noter({ type: 'reglage', valeurs: { debutSuivi: t.value } }); actualiser(); }
 });
-document.addEventListener('toggle', (ev) => { const l = ev.target.dataset?.lot; if (l) K.ouverts[ev.target.open ? 'add' : 'delete'](l); }, true);
+document.addEventListener('toggle', (ev) => { if (ev.target.id === 'cartes') V.cartes = ev.target.open; const l = ev.target.dataset?.lot; if (l) K.ouverts[ev.target.open ? 'add' : 'delete'](l); }, true);
 document.addEventListener('submit', async (ev) => { ev.preventDefault();
   if (ev.target.dataset.form === 'correction') {
     const { date, fournisseur, montant } = ev.target, m = montantSaisi(montant.value);

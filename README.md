@@ -8,6 +8,7 @@ Programme de bureau pour Mac et PC. Cette première étape couvre les trois comp
 - **Factures** : lit les PDF de `Factures/Pro`, y compris les scans (lecture sur l'ordinateur, sans Internet).
 - **Statuts** : Justifié, À vérifier, Sans justificatif, Ticket perdu, Pas de facture attendue.
 - **Montants différents** : la pièce et la banque sont montrées côte à côte (pourboire probable, montant mal lu) et rien n'est validé sans vous. Un ticket de carte sans aucun paiement passe dans « Tickets à contrôler ».
+- **Cartes bleues** : lit les quatre derniers chiffres sur les tickets, trouve le compte débité d'après les paiements déjà rattachés et les montre dans l'onglet Pro. Une carte inconnue ne demande qu'une réponse (compte pro, perso, ne pas suivre). Un ticket scanné deux fois n'est plus réclamé ; un ticket dont on ne se souvient pas peut être mis de côté. Règles dans `src/coeur/cartes.js`.
 - **Rappels de relevés** : 5 jours après la fin de période, puis selon le retard constaté.
 
 - **Activité** : nombre de recettes et total facturé chaque soir, payé remis à jour chaque mois (à encaisser, puis impayé), comparaison avec le même mois de l'année d'avant, absences, prévision, primes de la Sécurité sociale estimées puis reçues. Des totaux seulement, jamais un nom de patient. Pas encore fait : lire les absences dans Google Agenda, comparer avec les relevés bancaires.
@@ -45,6 +46,7 @@ node scripts/essai-activite.mjs   # onglet Activité, avec npm run dev lancé
 node scripts/essai-impots.mjs     # onglet Impôts, avec npm run dev lancé
 node scripts/essai-mails.mjs      # Pro › Mails, avec npm run dev lancé (refaire l'exemple avant)
 node scripts/essai-impression.mjs # Pro › Impression, avec npm run dev lancé (refaire l'exemple avant)
+node scripts/essai-cartes.mjs     # Cartes bleues, avec npm run dev lancé (refaire l'exemple avant et après)
 npx tauri dev             # vraie application
 cd src-tauri && cargo test
 ```
