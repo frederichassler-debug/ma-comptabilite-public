@@ -27,6 +27,7 @@ export const api = {
   classer: (racine, actions) => appel('classer', { racine, actions }),
   annulerClassement: (racine, actions) => appel('annuler_classement', { racine, actions }),
   effacerOriginaux: (racine, actions) => appel('effacer_originaux', { racine, actions }),
+  ancienneImpression: () => appel('ancienne_impression'),
   imprimer: async () => (enTauri ? invoquer('imprimer') : window.print()),
   /** Commandes reprises de la Liseuse (src-tauri/src/liseuse.rs), sous le nom que ses écrans leur donnent. */
   liseuse: {

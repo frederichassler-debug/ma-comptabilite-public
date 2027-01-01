@@ -62,6 +62,8 @@ function serveurEssai() {
     sync_write: ({ dir, device, content }) => { const d = `${dedans(dir)}/appareils`; fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(`${d}/${device}.json`, content); return null; },
     file_fingerprint: ({ path: p }) => empreinte(dedans(p)),
     relink_files: ({ search, wanted }) => { const tous = search.flatMap((d) => lister(dedans(d))); return wanted.filter((w) => !fs.existsSync(w.path)).flatMap((w) => { const l = tous.filter((f) => f.taille === w.size && w.fp === empreinte(f.chemin)); return l.length === 1 ? [{ id: w.id, path: l[0].chemin, name: l[0].nom }] : []; }); },
+    // L'ancien outil d'impression du PC est joué par « exemple/ancienne-impression.json ».
+    ancienne_impression: () => JSON.parse(lireSi('exemple/ancienne-impression.json', 'null')),
     ouvrir: () => null, montrer: () => null, ouvrir_banque: () => null, ouvrir_site: () => null,
     // La boîte mail est jouée par « exemple/mails.json » ; la vraie lecture est essayée en Rust.
     mail_connecter: ({ mot }) => { if (mot === 'faux') throw new Error('REFUS'); return null; },

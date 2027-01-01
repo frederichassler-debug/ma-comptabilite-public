@@ -14,6 +14,7 @@ import { FAMILLES } from './coeur/deplacement.js';
 import { creerActivite } from './activite.js';
 import { creerImpots } from './impots.js';
 import { creerMails } from './mails.js';
+import { creerImpression } from './impression.js';
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -71,6 +72,7 @@ function aFaire() {
   }
   const bac = liseuse.aTraiter();
   if (bac.length) ajoute(`Traiter ${pluriel(bac.length, 'page mise', 'pages mises')} de côté`, `${bac.slice(0, 3).map((t) => `${t.action} : ${t.nom.replace(/\.pdf$/i, '')}, page ${t.page}${t.avant ? `, ${t.retard ? 'en retard depuis le' : 'avant le'} ${dateFr(t.avant)}` : ''}`).join('. ')}${bac.length > 3 ? `. Et ${bac.length - 3} de plus.` : '.'}`, [btn('Voir les pages', 'a-traiter', {}, true)], 'Liseuse');
+  for (const x of impression.aFaire()) ajoute(...x);
   const p = M.maj && propositions(anneeClassement());
   if (p?.length) {
     const doutes = p.filter((x) => !x.sur).length;
@@ -118,8 +120,8 @@ function filtrees(sansStatut = false) {
 const nomMois = (m) => `${MOIS[Number(m.slice(5)) - 1]} ${m.slice(0, 4)}`;
 
 function pro() {
-  const rub = [['operations', 'Opérations'], ['factures', 'Factures'], ['releves', 'Relevés'], ['classement', 'Classement'], ['mails', 'Mails']];
-  return `<div class="sous" role="group" aria-label="Rubriques">${rub.map(([k, t]) => `<button type="button" data-a="rubrique" data-r="${k}" aria-current="${V.rubrique === k}">${t}</button>`).join('')}</div>${{ operations, factures, releves, classement, mails: courrier.vue }[V.rubrique]()}`;
+  const rub = [['operations', 'Opérations'], ['factures', 'Factures'], ['releves', 'Relevés'], ['classement', 'Classement'], ['mails', 'Mails'], ['impression', 'Impression']];
+  return `<div class="sous" role="group" aria-label="Rubriques">${rub.map(([k, t]) => `<button type="button" data-a="rubrique" data-r="${k}" aria-current="${V.rubrique === k}">${t}</button>`).join('')}</div>${{ operations, factures, releves, classement, mails: courrier.vue, impression: impression.vue }[V.rubrique]()}`;
 }
 
 // Les mêmes choix servent dans les trois rubriques et se gardent de l'une à l'autre.
@@ -414,6 +416,13 @@ const courrier = creerMails({ aujourdhui,
   chemin: (relatif) => { const s = M.racine.factures.includes('\\') ? '\\' : '/'; return [M.racine.factures, ...relatif.split('/')].join(s); },
 });
 
+// ---------- Impression ----------
+
+const impression = creerImpression({ aujourdhui,
+  M, mails, api, noter, rendre: () => rendre(), dire: (t) => dire(t), esc, btn, option: (v, t, choisi) => option(v, t, choisi), pluriel,
+  aller: () => { V.onglet = 'pro'; V.rubrique = 'impression'; rendre(); scrollTo(0, 0); },
+});
+
 // ---------- Actions ----------
 
 let minuterie;
@@ -499,7 +508,7 @@ const actions = {
   },
 };
 
-Object.assign(actions, activite.actions, impots.actions, courrier.actions);
+Object.assign(actions, activite.actions, impots.actions, courrier.actions, impression.actions);
 /** Lit les dossiers, puis les boîtes mail si c'est l'heure. */
 const passage = async () => { await actualiser(); await mails.relever(); };
 

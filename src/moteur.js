@@ -11,6 +11,7 @@ import { lire2035 } from './coeur/fiscal.js';
 import { deplacements, familleDe } from './coeur/deplacement.js';
 import { aTelecharger, cleRegle, dateRetenue, dejaLa, destination, peutPrendre, regleMail, reglesActives, sansRecuEnDouble, sujetDeFacture } from './coeur/mails.js';
 import { pairesPossibles, estDepot, proposerClassement } from './coeur/classement.js';
+import { reprendreAncien } from './coeur/impression.js';
 
 const VERSION_LECTURE = 2, LECTURE_RELEVES = 2; // à augmenter quand la lecture change, pour tout relire
 
@@ -143,6 +144,7 @@ async function parcourir() {
     sorties.clear();
     await lireFactures(pro.filter((f) => { const a = annees(f.relatif); return !a.length || Math.max(...a) >= anneeMin - 1; }));
   }
+  await reprendreImpression();
   M.maj = new Date();
   M.dossiers = {};
   if (M.racine?.factures) await chargerDossiers(aujourdhui().slice(0, 4));
@@ -565,6 +567,20 @@ async function recevoir(c) {
   }
   await consigner(dernier);
   return ranges;
+}
+
+// ---------- Impression ----------
+
+/** Sur le PC qui a encore l'ancien outil d'impression : ce qu'il a déjà imprimé, et ses réglages par fournisseur. Il est seulement lu. */
+async function reprendreImpression() {
+  try {
+    const ancien = await api.ancienneImpression();
+    if (!ancien || !M.docs.length) return;
+    const passes = new Map();
+    for (const a of [...M.e.classements, ...M.e.deplacements].flatMap((c) => c.actions)) passes.set(a.id, [...(passes.get(a.id) ?? []), a.de, a.vers]);
+    const evs = reprendreAncien(ancien, { docs: M.docs, p: M.e.impression, noms: (d) => [d.relatif, ...(d.copies ?? []), ...(passes.get(d.id) ?? [])] });
+    if (evs.length) await noter(...evs);
+  } catch (err) { console.error(err); }
 }
 
 // ---------- Anciennes 2035 ----------

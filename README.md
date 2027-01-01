@@ -15,6 +15,8 @@ Programme de bureau pour Mac et PC. Cette première étape couvre les trois comp
 
 - **Mails** (Pro › Mails) : lit une boîte Gmail, et si besoin une boîte Orange ou Wanadoo, puis range dans `Factures/Pro/année/fournisseur` les factures jointes ou en lien direct. Un reçu sans pièce jointe peut devenir un PDF. Une facture à prendre sur un espace client devient un rappel dans « À faire ». Un lien en panne est réessayé plusieurs fois par jour, avec un rappel au bout d'une semaine ; une boîte muette depuis trois jours est signalée. Une facture déjà dans le dossier n'est pas copiée, aucun fichier n'est remplacé, aucun mail n'est modifié ni effacé. Chaque ordinateur où la boîte est connectée la relève ; il attend d'abord les réponses des autres, pour ne pas prendre deux fois le même mail. Les règles (expéditeur, sujet, fournisseur) se créent à l'écran, ou sont reprises une fois de `MaCompta-partage/regles-mail.json`. Aucune n'est dans ce dépôt.
 
+- **Impression** (Pro › Impression) : imprime les nouvelles factures pro pour le classeur, par fournisseur puis par date, une seule fois chacune. Nombre de pages et recto verso réglables par fournisseur ; en recto verso, chaque facture commence sur une nouvelle feuille. Une facture n'est notée « imprimée » qu'après votre réponse, et cette note est partagée entre les ordinateurs. Rappel mensuel, réimpression d'un mois ou d'une facture. Sur un PC qui a l'ancien outil `ImpressionFactures`, sa liste et ses réglages sont repris, sans y toucher.
+
 - **Liseuse** : la Liseuse de factures elle-même, dans le programme (cœurs, collections, post-it, notes, « À traiter », impression de pages choisies). Les repères sont ceux du dossier `Liseuse de factures` d'iCloud Drive, communs avec la Liseuse seule. Ils suivent une facture renommée ou changée de dossier par le programme, et le bac « À traiter » apparaît dans « À faire ».
 
 Le dossier `Banques` est seulement lu. Dans `Factures`, le classement renomme ou copie des fichiers, seulement après votre accord ou, si vous l'avez activé, tout seul pour les pièces sûres. L'original est d'abord mis de côté dans `Originaux à vérifier`, à côté de `Factures`, et chaque classement peut être annulé tant que ses originaux n'ont pas été effacés. Les données ne vont nulle part ailleurs que sur vos ordinateurs et dans votre iCloud Drive. Les mails sont lus directement auprès de la boîte ; son mot de passe reste dans le trousseau du Mac ou le gestionnaire d'identification de Windows, jamais dans un fichier. Le journal garde l'expéditeur de chaque règle, la date et le sujet des mails de factures.
@@ -40,6 +42,7 @@ npm run test:interface    # essai complet, avec npm run dev lancé
 node scripts/essai-activite.mjs   # onglet Activité, avec npm run dev lancé
 node scripts/essai-impots.mjs     # onglet Impôts, avec npm run dev lancé
 node scripts/essai-mails.mjs      # Pro › Mails, avec npm run dev lancé (refaire l'exemple avant)
+node scripts/essai-impression.mjs # Pro › Impression, avec npm run dev lancé (refaire l'exemple avant)
 npx tauri dev             # vraie application
 cd src-tauri && cargo test
 ```

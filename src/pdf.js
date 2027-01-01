@@ -35,6 +35,19 @@ export async function dessiner(pdf, n, largeur, echelleMax = 4) {
   return toile;
 }
 
+/** Une page prête pour une feuille A4 en hauteur, à 200 points par pouce. Une page en largeur est tournée. */
+export async function pourImprimer(pdf, n) {
+  const page = await pdf.getPage(n);
+  let rotation = page.rotate || 0, v = page.getViewport({ scale: 1, rotation });
+  if (v.width > v.height * 1.05) { rotation = (rotation + 90) % 360; v = page.getViewport({ scale: 1, rotation }); }
+  const vue = page.getViewport({ scale: 2340 / Math.max(v.width, v.height), rotation }), toile = document.createElement('canvas');
+  toile.width = Math.floor(vue.width); toile.height = Math.floor(vue.height);
+  await page.render({ canvas: toile, canvasContext: toile.getContext('2d'), viewport: vue, background: '#fff' }).promise;
+  const blob = await new Promise((r) => toile.toBlob(r, 'image/png'));
+  toile.width = 0;
+  return blob;
+}
+
 let lecteur = null;
 async function lecteurScan() {
   lecteur ??= (async () => {

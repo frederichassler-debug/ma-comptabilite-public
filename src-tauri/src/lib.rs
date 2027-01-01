@@ -535,6 +535,27 @@ fn imprimer(fenetre: tauri::WebviewWindow) -> Result<(), String> {
     fenetre.print().map_err(|e| e.to_string())
 }
 
+/// Ancien outil d'impression du PC : factures déjà imprimées, pages par fournisseur et mode. Ses fichiers sont seulement lus.
+#[derive(Serialize, Debug, PartialEq)]
+struct AncienneImpression {
+    deja: String,
+    pages: String,
+    mode: Option<String>,
+}
+
+fn lire_ancienne_impression(dossier: &Path) -> Option<AncienneImpression> {
+    let lu = |n: &str| fs::read(dossier.join(n)).ok().map(|o| String::from_utf8_lossy(&o).trim_start_matches('\u{feff}').to_string());
+    let deja = lu("deja-imprimees.txt")?;
+    let mode = lu("config.json").and_then(|c| serde_json::from_str::<serde_json::Value>(&c).ok()).and_then(|v| v["Mode"].as_str().map(String::from));
+    Some(AncienneImpression { deja, pages: lu("pages-par-fournisseur.csv").unwrap_or_default(), mode })
+}
+
+#[tauri::command]
+fn ancienne_impression() -> Option<AncienneImpression> {
+    let local = std::env::var_os("LOCALAPPDATA")?;
+    lire_ancienne_impression(&Path::new(&local).join("ImpressionFactures"))
+}
+
 #[tauri::command]
 fn ouvrir_banque(banque: String) -> Result<(), String> {
     let adresse = match banque.as_str() {
@@ -556,7 +577,7 @@ pub fn run() {
             Builder::default().with_state_flags(StateFlags::SIZE | StateFlags::POSITION | StateFlags::MAXIMIZED).build()
         })
         .invoke_handler(tauri::generate_handler![
-            sous_dossiers, lister, lire, journal_lire, journal_ajouter, cache_lire, cache_ecrire, synchroniser, ecrire_aide, ouvrir, montrer, imprimer, ouvrir_banque,
+            sous_dossiers, lister, lire, journal_lire, journal_ajouter, cache_lire, cache_ecrire, synchroniser, ecrire_aide, ouvrir, montrer, imprimer, ancienne_impression, ouvrir_banque,
             classer, annuler_classement, effacer_originaux,
             mail::mail_connecter, mail::mail_oublier, mail::mail_relever, mail::mail_ranger, mail::mail_regles, mail::ouvrir_site,
             liseuse::scan_tree, liseuse::list_pdfs, liseuse::sync_defaults, liseuse::sync_read, liseuse::sync_write, liseuse::file_fingerprint, liseuse::relink_files
@@ -661,6 +682,17 @@ mod tests {
         fs::write(&classee, "edf").unwrap();
         effacer_un(r, &edf).unwrap();
         assert!(!garde.exists() && classee.exists());
+    }
+
+    #[test]
+    fn ancien_outil_d_impression() {
+        let t = tempfile::tempdir().unwrap();
+        assert_eq!(lire_ancienne_impression(t.path()), None);
+        fs::write(t.path().join("deja-imprimees.txt"), "\u{feff}C:\\x\\Pro\\2026\\a.pdf\r\n").unwrap();
+        fs::write(t.path().join("config.json"), "\u{feff}{\"Mode\":\"Mensuel\"}").unwrap();
+        let a = lire_ancienne_impression(t.path()).unwrap();
+        assert!(a.deja.starts_with("C:") && a.pages.is_empty());
+        assert_eq!(a.mode.as_deref(), Some("Mensuel"));
     }
 
     #[test]
