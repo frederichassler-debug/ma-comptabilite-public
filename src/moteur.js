@@ -253,7 +253,7 @@ export async function aideReleve(f) {
 // ---------- Factures ----------
 
 // Lue avant que le programme connaisse les échéanciers. Les scans, longs à lire, ne sont pas repris.
-const aRelire = (lu) => !lu.scan && (!lu.echeances || lu.carte === undefined);
+const aRelire = (lu) => !lu.scan && (!lu.echeances || lu.carte === undefined || lu.prelevement === undefined);
 
 async function lireFactures(fichiers) {
   const docs = new Map(), scans = [], cartes = [];

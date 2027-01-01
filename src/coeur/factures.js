@@ -97,9 +97,25 @@ function echeancesLues(lignes, lire) {
   return out.length >= 3 && out.every((x, i) => !i || ecartJours(out[i - 1].date, x.date) >= 21) ? out : [];
 }
 
+/** Jour de prélèvement écrit sur la facture : « sera prélevé sur votre compte au plus tard le 19/04/2025 ». Un seul jour, peu après la facture, sinon null. */
+function prelevementLu(lignes, date) {
+  const jours = new Set();
+  lignes.forEach((l, i) => {
+    const n = normaliser(l);
+    if (!/\bSER(A|ONT) (\w+ )?PRELEVEE?S?\b|\b(DATE DE|DATE DU) PRELEVEMENT\b|\bPRELEVEMENT (AUTOMATIQUE )?(PREVU )?(AU PLUS TARD )?LE\b/.test(n) || /MANDAT|SIGNE|DERNIER|PRECEDENT/.test(n)) return;
+    // La phrase passe parfois à la ligne avant sa date.
+    const debut = l.search(/pr[ée]l[èeé]v/i), apres = (t, de) => datesDansTexte(t).filter((d) => d.index > de);
+    const [d] = [...apres(l, debut), ...(datesDansTexte(l).length || !lignes[i + 1] ? [] : datesDansTexte(lignes[i + 1]))];
+    if (d) jours.add(d.date);
+  });
+  const [jour] = jours;
+  return jours.size === 1 && (!date || (ecartJours(date, jour) >= -3 && ecartJours(date, jour) <= 62)) ? jour : null;
+}
+
 /**
  * doc : { relatif, nom }, texte : texte des pages (ou de l'OCR).
- * total : { montant, sur } ; montants : tous les montants lus ; echeances : [{ date, montant }] d'un échéancier.
+ * total : { montant, sur } ; montants : tous les montants lus ; echeances : [{ date, montant }] d'un échéancier ;
+ * prelevement : jour de prélèvement écrit sur la facture, ou null.
  */
 export function analyserFacture({ relatif, nom }, texte) {
   // Accents abîmés par certains logiciels de facturation : « Montant ‡ rÈgler : 12,00 Ä ».
@@ -153,5 +169,6 @@ export function analyserFacture({ relatif, nom }, texte) {
   const fournisseur = fournisseurDe({ relatif, nom });
   if (selonNomClasse(nom)) ({ date, total } = selonNomClasse(nom));
   const { carte, faibles: cartesFaibles } = lireCarte(texte);
-  return { carte, cartesFaibles, total, montants, echeances: echeancesLues(lignes, lire), date, fournisseur, entete: normaliser(lignes.slice(0, 40).join(' ')).slice(0, 2500), vide: normaliser(texte).length < 25 || illisible(texte) || (!montants.length && texte.length < 400) };
+  const echeances = echeancesLues(lignes, lire);
+  return { carte, cartesFaibles, total, montants, echeances, prelevement: echeances.length ? null : prelevementLu(lignes, date), date, fournisseur, entete: normaliser(lignes.slice(0, 40).join(' ')).slice(0, 2500), vide: normaliser(texte).length < 25 || illisible(texte) || (!montants.length && texte.length < 400) };
 }

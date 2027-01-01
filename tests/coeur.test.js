@@ -697,3 +697,17 @@ test('plusieurs factures pour un même paiement : jointes, jamais comptées ni r
   assert.deepEqual(rejouer([ev('1', 'a'), ev('2', 'b', false)]).jointes, { g: 'a' });
   assert.deepEqual(rejouer([ev('1', 'a'), ev('2', 'a', false)]).jointes, {});
 });
+
+test('jour de prélèvement écrit sur la facture : chaque mois retrouve le sien', () => {
+  const page = (date, prelevement) => `Logiciel du Nord\nFacture : N° 12 du ${date}\nPériode calculée : 01/03/2025 - 31/03/2025\nTotal TTC 90,00 €\nCe montant sera prélevé sur votre compte au plus tard ${prelevement}`;
+  const lue = (...x) => analyserFacture({ relatif: 'Pro/2025/Logiciel/x.pdf', nom: 'x.pdf' }, page(...x)).prelevement;
+  assert.equal(lue('31/03/2025', 'le 19/04/2025.'), '2025-04-19');
+  assert.equal(lue('31/03/2025', 'le\n19 avril 2025'), '2025-04-19');
+  assert.equal(lue('31/03/2025', 'le 19/04/2026.'), null);
+  assert.equal(analyserFacture({ relatif: 'Pro/2025/x.pdf', nom: 'x.pdf' }, 'Facture du 31/03/2025\nMandat de prélèvement signé le 02/04/2025\nTotal TTC 90,00 €').prelevement, null);
+  // Facture datée de la fin du mois et prélevée le mois suivant : sans ce jour, elle irait au prélèvement d'à côté.
+  const d = (id, date, prelevement) => ({ ...doc(id, 'Logiciel', date, 9000), prelevement }), ops = [op('a', '2025-04-28', 'PRLV LOGICIEL DU NORD', -9000), op('b', '2025-05-26', 'PRLV LOGICIEL DU NORD', -9000)];
+  const r = rapprocher(ops, [d('mars', '2025-03-31', '2025-04-25'), d('avril', '2025-04-30', '2025-05-25')]);
+  assert.deepEqual(['a', 'b'].map((x) => [r.get(x).statut, r.get(x).doc]), [['justifie', 'mars'], ['justifie', 'avril']]);
+  assert.equal(rapprocher([ops[1]], [d('mars', '2025-03-31', '2025-04-25')]).get('b').statut, 'manquant');
+});

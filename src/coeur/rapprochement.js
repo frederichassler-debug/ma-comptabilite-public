@@ -205,18 +205,21 @@ function comparerPrets(depense, piece) {
   const ecart = total != null ? Math.abs(total - du) : Infinity;
   const voisin = ecart > 0 && ecart <= Math.max(200, du * 0.03), pourboire = carte && total != null && pourboireProbable(total, du);
   if (!present && !voisin && !pourboire) return null;
+  // La facture dit quel jour elle sera prélevée : c'est ce prélèvement-là, et pas celui d'un autre mois.
+  const prevu = !carte && doc.prelevement ? ecartJours(doc.prelevement, depense.op.date) : null;
+  if (prevu !== null && Math.abs(prevu) > 10) return null;
   const jours = piece.jour !== null ? depense.jour - piece.jour : null; // positif : la pièce précède le paiement
   const proche = voisin || (pourboire && jours !== null && Math.abs(jours) <= 1);
   if (!present && !proche) return null;
 
-  const bonne = jours !== null && (carte ? Math.abs(jours) <= 4 : jours >= -5 && jours <= 31);
+  const bonne = prevu !== null || jours !== null && (carte ? Math.abs(jours) <= 4 : jours >= -5 && jours <= 31);
   const memeFournisseur = fournisseurReconnu(depense, piece);
   // Une facture (eau, amende, cantine…) se règle parfois en ligne, par carte, plusieurs semaines après sa date.
   const regleePlusTard = carte && exact && memeFournisseur && !doc.ticketCarte && jours > 12 && jours <= 62;
-  const possible = jours === null || regleePlusTard || (carte ? Math.abs(jours) <= 12 : jours >= -12 && jours <= 62);
+  const possible = prevu !== null || jours === null || regleePlusTard || (carte ? Math.abs(jours) <= 12 : jours >= -12 && jours <= 62);
   if (!possible) return null;
 
-  const gap = jours === null ? 40 : Math.abs(jours);
+  const gap = prevu !== null ? Math.abs(prevu) : jours === null ? 40 : Math.abs(jours);
 
   let statut = null, raison = null;
   if (present && memeFournisseur && bonne && (exact ? !doc.total.devine : false)) statut = 'justifie';
