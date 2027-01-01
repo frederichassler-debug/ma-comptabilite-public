@@ -301,6 +301,8 @@ ok(/55,20 €, prévue le 12 avril 2026/.test((await page.textContent('#fiche'))
   const avant = await etat(); await page.locator('tbody tr', { hasText: 'EAU DU NORD' }).click();
   ok(avant === 'verifier,4690,' && /le compte est exact/.test(await page.textContent('#fiche')) && !/ourboire/.test(await page.textContent('#fiche')), 'la facture qui complète le montant est proposée'); await photo('9p-complement');
   await page.click('#fiche [data-a=joindre]'); await page.locator('#jointes').waitFor();
-  ok(await etat() === 'justifie,4690,130' && /font le montant payé/.test(await page.textContent('#jointes')), 'les deux ensemble font le compte : dépense justifiée'); await page.click('#fiche [data-a=fermer]'); }
+  ok(await etat() === 'justifie,4690,130' && /font le montant payé/.test(await page.textContent('#jointes')), 'les deux ensemble font le compte : dépense justifiée');
+  await page.locator('#jointes [data-a=nommer]').click(); await page.fill('#jointes [name=fournisseur]', 'Assurance des Fuites'); await page.click('#jointes [data-form=fournisseur] button'); await page.locator('#jointes b', { hasText: 'Assurance des Fuites' }).waitFor();
+  ok(await etat() === 'justifie,4690,130' && /eau-assurance\.pdf/.test(await page.textContent('#jointes')) && await page.evaluate(() => { const d = window.__M.docs.find((x) => x.nom === 'eau-assurance.pdf'); return d.fournisseur === 'Assurance des Fuites' && !d.corrige && d.date === d.lu.date; }), 'fournisseur écrit dans la fiche, fichier dessous, montant et date inchangés'); await photo('9r-nom-fournisseur'); await page.click('#fiche [data-a=fermer]'); }
 ok(!erreurs.length, `aucune erreur ni appel extérieur${erreurs.length ? ` : ${erreurs.join(' | ')}` : ''}`);
 await nav.close();

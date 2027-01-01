@@ -56,11 +56,13 @@ export function proposerClassement({ docs, annee, confirmes = new Set(), dossier
     const de = (rangee[0] ?? scan).replaceAll('\\', '/'), garder = !rangee.length;
     const nomActuel = parties(de).at(-1), depot = estDepot({ relatif: de, nom: nomActuel });
     const banque = depot && (nomActuel.normalize('NFC').match(/Dépôt (.+?) \d+,\d{2} EUR/i)?.[1] ?? 'banque');
-    const s = corrections[doc.id] ?? { date: doc.date, fournisseur: doc.fournisseur || banque || null, montant: doc.total?.montant ?? null };
-    const complet = saisieComplete(s), autreAnnee = !corrections[doc.id] && complet && s.date.slice(0, 4) !== String(annee);
-    const banqueDit = !corrections[doc.id] && malLus.get(doc.id);
-    const seul = !corrections[doc.id] && sansPaiement.has(doc.id);
-    const sur = complet && !autreAnnee && !banqueDit && !seul && (!!corrections[doc.id] || confirmes.has(doc.id) || !!doc.total?.sur);
+    // Un nom écrit seul ne confirme ni la date ni le montant : il est déjà dans la pièce.
+    const reponse = corrections[doc.id]?.nom ? null : corrections[doc.id];
+    const s = reponse ?? { date: doc.date, fournisseur: doc.fournisseur || banque || null, montant: doc.total?.montant ?? null };
+    const complet = saisieComplete(s), autreAnnee = !reponse && complet && s.date.slice(0, 4) !== String(annee);
+    const banqueDit = !reponse && malLus.get(doc.id);
+    const seul = !reponse && sansPaiement.has(doc.id);
+    const sur = complet && !autreAnnee && !banqueDit && !seul && (!!reponse || confirmes.has(doc.id) || !!doc.total?.sur);
     const doute = !s.date ? 'Date illisible' : !s.fournisseur ? 'Fournisseur inconnu' : !s.montant ? 'Montant illisible' : autreAnnee ? 'Date d’une autre année' : banqueDit ? `La banque dit ${euros(banqueDit)}` : seul ? 'Aucun paiement à ce montant' : sur ? null : 'Montant à confirmer';
     const p = { id: doc.id, de, garder, sur, doute, chemin: doc.chemin, date: s.date, fournisseur: s.fournisseur, montant: s.montant, vers: null };
     if (complet) {

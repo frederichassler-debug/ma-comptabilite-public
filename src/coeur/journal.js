@@ -94,7 +94,7 @@ export function appliquer(e, ev) {
     case 'deplacement-annule': { const d = e.deplacements.find((x) => x.lot === ev.lot); if (d) d.annule = true; break; }
     case 'correction':
       if (ev.annule) delete e.corrections[ev.doc];
-      else e.corrections[ev.doc] = { date: ev.date, fournisseur: ev.fournisseur, montant: ev.montant, ...(ev.op ? { op: ev.op } : {}) };
+      else e.corrections[ev.doc] = { date: ev.date, fournisseur: ev.fournisseur, montant: ev.montant, ...(ev.nom ? { nom: true } : {}), ...(ev.op ? { op: ev.op } : {}) };
       break;
     // Ce que vous dites d'une pièce : 'ticket' (de carte), 'facture', ou 'suffit' (un ticket dont vous n'attendez pas la facture).
     case 'nature': if (ev.nature) e.natures[ev.doc] = ev.nature; else delete e.natures[ev.doc]; break;

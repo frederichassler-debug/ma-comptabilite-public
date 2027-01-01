@@ -298,6 +298,7 @@ test('fournisseur : du dossier, sinon du nom du fichier, jamais « A Mensuelles 
   assert.equal(f('Pro/2026/A Mensuelles/03 Mars/Pneu Express 14 02 26.pdf'), 'Pneu Express');
   assert.equal(f('Pro/2026/A Mensuelles/03 Mars/CB Apicrypt.pdf'), 'Apicrypt');
   assert.equal(f('Pro/2026/A Mensuelles/11 Novembre/TicketCb_ 2.pdf'), null);
+  assert.equal(f('Pro/2026/A Mensuelles/03 Mars/Justificatif achat.pdf'), null);
   assert.equal(f('Pro/2026/A Mensuelles/11 Novembre/0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d.pdf'), null);
   assert.equal(f('Pro/2026/Facturettes/Pro Facturettes 2026-12-08 Ticket CB CB Carburant Station Azur 50,00 EUR.pdf'), 'Station Azur');
 });
@@ -424,6 +425,8 @@ test('classement : un montant démenti par la banque passe à vérifier', () => 
   const [p] = proposerClassement({ docs: [d], annee: '2026', malLus: new Map([['1', 1250]]) });
   assert.equal(p.sur, false); assert.match(p.doute, /12,50/);
   assert.equal(proposerClassement({ docs: [d], annee: '2026', sansPaiement: new Set(['1']) })[0].sur, false);
+  // Écrire seulement le nom du fournisseur ne lève pas le doute sur le montant.
+  assert.equal(proposerClassement({ docs: [d], annee: '2026', malLus: new Map([['1', 1250]]), corrections: { 1: { date: d.date, fournisseur: 'Essai', montant: 999, nom: true } } })[0].sur, false);
   assert.equal(proposerClassement({ docs: [d], annee: '2026' })[0].sur, true);
 });
 

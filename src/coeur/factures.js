@@ -32,7 +32,7 @@ function fournisseurDuNom(nom) {
   const base = nom.normalize('NFC').replace(/\.pdf$/i, '');
   if (/^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(base)) return null;
   const mots = base.replace(/\(\d+\)|\d{2,4}[-_. ]\d{2}[-_. ]\d{2,4}/g, ' ').split(/[\s_]+/)
-    .filter((m) => /^[\p{L}][\p{L}&'’.-]*$/u.test(m) && !/^(FACTURES?|FACT|TICKETS?|TICKETCB|CB|PRO|SCAN|IMG|DOC|DOCUMENT|INVOICE|RECU|COPIE|CONFIRMATION|[A-Z])$/.test(normaliser(m)));
+    .filter((m) => /^[\p{L}][\p{L}&'’.-]*$/u.test(m) && !/^(FACTURES?|FACT|TICKETS?|TICKETCB|CB|PRO|SCAN|IMG|DOC|DOCUMENT|INVOICE|RECU|COPIE|CONFIRMATION|JUSTIFICATIFS?|(D.)?ACHATS?|VOTRE|PURCHASE|RECEIPT|[A-Z])$/.test(normaliser(m)));
   const reste = mots.join(' ');
   return reste.length >= 3 && reste.length <= 40 ? reste : null;
 }

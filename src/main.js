@@ -339,7 +339,7 @@ function reglages() {
 
 const F = { op: null, doc: null, choisir: false, joindre: false, cherche: '', serie: null, vues: [], jeton: 0 };
 function ouvrirFiche(id, serie = null) { F.serie = serie; F.vues = []; allerFiche(id); if (!$('#fiche').open) $('#fiche').showModal(); }
-function allerFiche(id) { F.op = id; F.doc = M.statuts.get(id)?.doc ?? null; F.choisir = F.joindre = false; F.cherche = ''; fiche(); }
+function allerFiche(id) { F.op = id; F.doc = M.statuts.get(id)?.doc ?? null; F.choisir = F.joindre = false; F.nommer = null; F.cherche = ''; fiche(); }
 
 /** Ce que les factures déjà rattachées n'expliquent pas dans le montant payé. */
 const resteAPayer = (o) => Math.abs(o.montant) - piecesDe({ ...M.statuts.get(o.id), ticket: null }).reduce((t, id) => t + (M.docsParId.get(id)?.total?.montant ?? 0), 0);
@@ -361,6 +361,16 @@ function listePieces(o) {
   return piecesProches(o).map(({ d, pris }) => `<button type="button" data-a="voir-piece" data-doc="${d.id}"><span class="libelle">${esc(d.fournisseur || d.nom)}<br><span class="doux">${d.date ? dateFr(d.date) : 'date illisible'}, ${esc(d.nom.slice(0, 50))}${d.echeances?.length ? ', échéancier' : pris ? ', déjà rattachée' : ''}</span></span><span class="nb">${d.total ? euros(d.total.montant) : '—'}</span></button>`).join('') || '<p style="padding:12px">Aucune pièce trouvée.</p>';
 }
 
+/** Nom proposé pour une pièce sans fournisseur : celui déjà écrit pour le même magasin, sinon celui que la banque écrit. */
+function nomPropose(d, o) {
+  return d.fournisseur || fournisseurRetenu(d) || M.fournisseurs.get(o.id) || cleLibelle(o.libelle).toLowerCase().replace(/(^| )\p{L}/gu, (x) => x.toUpperCase());
+}
+/** Écrire ou corriger le fournisseur d'une pièce, sans quitter la dépense. */
+function nommer(d, o, ouvert) {
+  if (!ouvert && F.nommer !== d.id) return `<button type="button" class="lien" data-a="nommer" data-doc="${d.id}">${d.fournisseur ? 'Corriger le nom' : 'Écrire le fournisseur'}</button>`;
+  return `<form class="bloc" data-form="fournisseur" data-doc="${d.id}"><label class="champ">Fournisseur${d.fournisseur ? '' : ' non reconnu, à écrire ou à confirmer'}<input name="fournisseur" required maxlength="60" value="${esc(nomPropose(d, o))}"></label><div class="boutons"><button type="submit">Retenir ce nom</button></div></form>`;
+}
+
 function fiche() {
   const o = M.e.operations.find((x) => x.id === F.op), s = M.statuts.get(F.op);
   if (!o || !s) return $('#fiche').close();
@@ -375,9 +385,10 @@ function fiche() {
     <div style="display:flex;justify-content:space-between;gap:12px;align-items:flex-start"><h2 id="fiche-titre" class="nb">${euros(o.montant)}</h2>${btn('Fermer', 'fermer')}</div>
     <div>${marque(s.statut)} <span class="doux">${esc(s.raison || '')}</span></div>
     <dl><dt>Banque</dt><dd>${esc(o.libelle)}</dd><dt>Date à la banque</dt><dd>${dateFr(o.date)}</dd>${o.dateAchat && o.dateAchat !== o.date ? `<dt>Achat</dt><dd>${dateFr(o.dateAchat)}</dd>` : ''}<dt>Compte</dt><dd>${esc(nomCompte(o.compte))}</dd>
-    ${d ? `<dt>Pièce</dt><dd>${esc(d.fournisseur || d.nom)}</dd><dt>Date lue</dt><dd>${d.date ? dateFr(d.date) : 'illisible'}</dd>${d.prelevement ? `<dt>À prélever</dt><dd>au plus tard le ${dateFr(d.prelevement)}</dd>` : ''}${echeance ? `<dt>Échéance</dt><dd class="fort-t">${euros(echeance.montant)}, prévue le ${dateFr(echeance.date)}</dd>` : `<dt>Total lu</dt><dd class="fort-t">${d.total ? euros(d.total.montant) : 'illisible'}</dd>`}${carteDuDoc(d)?.connue ? `<dt>Carte</dt><dd class="nb" style="text-align:left">${numeroCarte(carteDuDoc(d).carte)}</dd>` : ''}` : ''}</dl>
+    ${d ? `<dt>Fournisseur</dt><dd>${d.fournisseur ? `<b>${esc(d.fournisseur)}</b> ${F.nommer === d.id ? '' : nommer(d, o)}` : 'non reconnu'}</dd><dt>Fichier</dt><dd class="doux libelle">${esc(d.nom)}</dd><dt>Date lue</dt><dd>${d.date ? dateFr(d.date) : 'illisible'}</dd>${d.prelevement ? `<dt>À prélever</dt><dd>au plus tard le ${dateFr(d.prelevement)}</dd>` : ''}${echeance ? `<dt>Échéance</dt><dd class="fort-t">${euros(echeance.montant)}, prévue le ${dateFr(echeance.date)}</dd>` : `<dt>Total lu</dt><dd class="fort-t">${d.total ? euros(d.total.montant) : 'illisible'}</dd>`}${carteDuDoc(d)?.connue ? `<dt>Carte</dt><dd class="nb" style="text-align:left">${numeroCarte(carteDuDoc(d).carte)}</dd>` : ''}` : ''}</dl>
+    ${d && !d.depot && dep && !F.choisir && (!d.fournisseur || F.nommer === d.id) ? nommer(d, o, true) : ''}
     ${joint ? `<p>Ticket de carte joint : <button type="button" class="lien" data-a="ouvrir" data-chemin="${esc(joint.chemin)}">${esc(joint.nom)}</button></p><div>${btn('Séparer : deux achats différents', 'pas-ensemble', { ticket: joint.id, facture: d.id })}</div>` : ''}
-    ${jointes.length ? `<div class="bloc" id="jointes"><p class="fort-t">${jointes.length > 1 ? 'Factures jointes' : 'Facture jointe'} à ce paiement</p>${jointes.map((j) => `<div class="ligne"><div class="libelle"><button type="button" class="lien" data-a="ouvrir" data-chemin="${esc(j.chemin)}">${esc(j.nom)}</button><br><span class="doux">${j.total ? euros(j.total.montant) : 'montant illisible'}</span></div>${btn('Détacher', 'detacher', { doc: j.id })}</div>`).join('')}<p class="doux">${resteAPayer(o) === 0 ? 'Ensemble, elles font le montant payé.' : 'Le montant compté reste celui de la banque.'}</p></div>` : ''}
+    ${jointes.length ? `<div class="bloc" id="jointes"><p class="fort-t">${jointes.length > 1 ? 'Factures jointes' : 'Facture jointe'} à ce paiement</p>${jointes.map((j) => `<div class="ligne"><div class="libelle"><b>${esc(j.fournisseur || 'Fournisseur non reconnu')}</b>, ${j.total ? euros(j.total.montant) : 'montant illisible'}<br><button type="button" class="lien" data-a="ouvrir" data-chemin="${esc(j.chemin)}">${esc(j.nom)}</button><br>${nommer(j, o)}</div>${btn('Détacher', 'detacher', { doc: j.id })}</div>`).join('')}<p class="doux">${resteAPayer(o) === 0 ? 'Ensemble, elles font le montant payé.' : 'Le montant compté reste celui de la banque.'}</p></div>` : ''}
     ${seul ? `<div class="bloc"><p class="fort-t">Ticket seul</p><p class="doux">C’est un ticket CB, pas la facture. Elle vous est réclamée dans « À faire ». Une fois scannée, elle viendra ici et le ticket restera joint.</p><div class="boutons">${btn('Le ticket suffit', 'nature', { doc: d.id, nature: 'suffit' })}${btn('C’est la facture', 'nature', { doc: d.id, nature: 'facture' })}</div></div>`
       : d && dep && !d.depot && s.doc === d.id && o.montant < 0 ? `<div>${btn(d.ticketSuffit ? 'Attendre quand même la facture' : 'C’est un ticket CB', 'nature', { doc: d.id, nature: 'ticket' })}</div>` : ''}
     ${ecart ? `<div class="deux-montants"><div>Lu sur la pièce<b class="nb">${euros(ecart[0])}</b></div><div>Payé à la banque<b class="nb">${euros(ecart[1])}</b></div></div><p class="doux">${aussi ? `Avec ${esc(aussi.fournisseur || aussi.nom)}, ${euros(aussi.total.montant)}, le ${dateFr(aussi.date)}, le compte est exact.` : pourboire ? 'Un pourboire ou une erreur au moment du scan peut l’expliquer. Le fichier n’est pas modifié.' : 'Une autre facture (assurance, livraison) ou une erreur de lecture peut l’expliquer. Le fichier n’est pas modifié.'}</p>` : ''}
@@ -555,6 +566,7 @@ const actions = {
   fermer: () => $('#fiche').close(),
   choisir: ({ joindre }) => { F.choisir = true; F.joindre = !!joindre; fiche(); $('#cherche-piece')?.focus(); },
   'voir-piece': ({ doc }) => { F.doc = doc; F.choisir = false; fiche(); },
+  nommer: ({ doc }) => { F.nommer = doc; fiche(); $(`#fiche [data-form=fournisseur][data-doc="${doc}"] input`)?.focus(); },
   retour: () => allerFiche(F.op),
   async joindre({ doc }) {
     const o = M.e.operations.find((x) => x.id === F.op), d = M.docsParId.get(doc ?? F.doc), s = M.statuts.get(o.id), p = M.docsParId.get(s.doc), paye = -o.montant;
@@ -618,6 +630,14 @@ document.addEventListener('submit', async (ev) => { ev.preventDefault();
     const doc = ev.target.dataset.doc, classe = V.onglet === 'pro' && V.rubrique === 'classement', ticket = ev.submitter?.value === 'ticket';
     await noter({ type: 'correction', doc, date: date.value, fournisseur: fournisseur.value.trim(), montant: m }, ...(classe ? [{ type: 'nature', doc, nature: ticket ? 'ticket' : 'facture' }] : []));
     if (classe) dire(`Réponse gardée. ${ticket ? 'La facture vous sera réclamée. ' : ''}Le fichier n’a pas encore changé de nom.`);
+  }
+  if (ev.target.dataset.form === 'fournisseur') {
+    const d = M.docsParId.get(ev.target.dataset.doc), c = M.e.corrections[d.id], fournisseur = ev.target.fournisseur.value.trim();
+    if (!fournisseur) return;
+    document.activeElement?.blur();
+    // Une réponse plus complète, déjà donnée, garde sa date et son montant.
+    await noter(c && !c.nom ? { type: 'correction', doc: d.id, ...c, fournisseur } : { type: 'correction', doc: d.id, date: d.date, montant: d.total?.montant, fournisseur, nom: true });
+    F.nommer = null; fiche(); dire(`Nom retenu : ${fournisseur}. Il sera proposé pour les prochaines pièces du même magasin. Le fichier n’a pas changé.`);
   }
   if (ev.target.dataset.form === 'paire') {
     const { doc, facture } = ev.target.dataset, t = M.docsParId.get(doc), f = M.docsParId.get(facture), fournisseur = ev.target.fournisseur.value.trim();

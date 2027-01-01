@@ -104,6 +104,8 @@ function corriger(d) {
   lu.ticketCarte = !lu.depot && estTicketDeCarte({ entete: lu.entete, noms: [lu.relatif, ...(lu.copies ?? []), anciensNoms.get(lu.id) ?? ''], nature: M.e.natures[lu.id] });
   lu.factureLiee = M.e.liens[lu.id];
   lu.ticketSuffit = M.e.natures[lu.id] === 'suffit';
+  // Seul le nom vient de vous : la date et le montant restent ceux de la lecture, avec leurs doutes.
+  if (c?.nom) return { ...lu, fournisseur: c.fournisseur, lu };
   return c?.montant ? { ...lu, date: c.date || lu.date, fournisseur: c.fournisseur || lu.fournisseur, total: { montant: c.montant, sur: true }, corrige: true, lu } : lu;
 }
 
