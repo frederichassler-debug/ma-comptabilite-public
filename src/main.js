@@ -393,8 +393,8 @@ function fiche() {
     ${seul ? `<div class="bloc"><p class="fort-t">Ticket seul</p><p class="doux">C’est un ticket CB, pas la facture. Elle vous est réclamée dans « À faire ». Une fois scannée, elle viendra ici et le ticket restera joint.</p><div class="boutons">${btn('Le ticket suffit', 'nature', { doc: d.id, nature: 'suffit' })}${btn('C’est la facture', 'nature', { doc: d.id, nature: 'facture' })}</div></div>`
       : d && dep && !d.depot && s.doc === d.id && o.montant < 0 ? `<div>${btn(d.ticketSuffit ? 'Attendre quand même la facture' : 'C’est un ticket CB', 'nature', { doc: d.id, nature: 'ticket' })}</div>` : ''}
     ${ecart ? `<div class="deux-montants"><div>Lu sur la pièce<b class="nb">${euros(ecart[0])}</b></div><div>Payé à la banque<b class="nb">${euros(ecart[1])}</b></div></div><p class="doux">${aussi ? `Avec ${esc(aussi.fournisseur || aussi.nom)}, ${euros(aussi.total.montant)}, le ${dateFr(aussi.date)}, le compte est exact.` : pourboire ? 'Un pourboire ou une erreur au moment du scan peut l’expliquer. Le fichier n’est pas modifié.' : 'Une autre facture (assurance, livraison) ou une erreur de lecture peut l’expliquer. Le fichier n’est pas modifié.'}</p>` : ''}
-    ${ajout ? `<p class="doux">Cette facture accompagnera celle de ${esc(principale?.fournisseur || principale?.nom || 'la dépense')}, sans s’ajouter au montant payé.</p><div class="boutons">${btn('Ajouter à ce paiement', 'joindre', {}, true)}${btn('Retour', 'retour')}</div>` : dep ? `<div class="boutons">
-      ${aussi ? btn(`Ajouter aussi celle de ${euros(aussi.total.montant)}`, 'joindre', { doc: aussi.id }, true) : ''}
+    ${ajout ? `<p class="doux">${d.total && d.total.montant === resteAPayer(o) ? `Avec celle de ${esc(principale?.fournisseur || principale?.nom || 'la dépense')}, ${euros(principale?.total?.montant ?? 0)}, le compte est exact : ${euros(Math.abs(o.montant))}.` : `Cette facture accompagnera celle de ${esc(principale?.fournisseur || principale?.nom || 'la dépense')}, sans s’ajouter au montant payé.`}</p><div class="boutons">${btn('Ajouter à ce paiement', 'joindre', {}, true)}${btn('Retour', 'retour')}</div>` : dep ? `<div class="boutons">
+      ${aussi ? btn(`Voir l’autre facture, ${euros(aussi.total.montant)}`, 'voir-aussi', { doc: aussi.id }, true) : ''}
       ${pourboire ? btn(`C’est un pourboire de ${euros(pourboire)}`, 'decider', { choix: 'piece', corriger: 1, pourboire }, !aussi) : ''}
       ${ecart ? btn(`Montant mal lu, retenir ${euros(ecart[1])}`, 'decider', { choix: 'piece', corriger: 1 }, !pourboire && !aussi && ecart[0] > ecart[1]) : ''}
       ${propose || autre ? btn(ecart ? 'C’est la bonne, garder les deux montants' : 'C’est la bonne', 'decider', { choix: 'piece' }, !ecart) : ''}
@@ -573,6 +573,8 @@ const actions = {
   choisir: ({ joindre }) => { F.choisir = true; F.joindre = !!joindre; fiche(); $('#cherche-piece')?.focus(); },
   'voir-piece': ({ doc }) => { F.doc = doc; F.choisir = false; fiche(); },
   nommer: ({ doc }) => { F.nommer = doc; fiche(); $(`#fiche [data-form=fournisseur][data-doc="${doc}"] input`)?.focus(); },
+  // La facture proposée s'ouvre d'abord : on ne joint rien sans l'avoir vue.
+  'voir-aussi': ({ doc }) => { F.doc = doc; F.joindre = true; F.choisir = false; fiche(); $('#fiche').querySelector('.gauche').scrollTo?.(0, 0); },
   retour: () => allerFiche(F.op),
   async joindre({ doc }) {
     const o = M.e.operations.find((x) => x.id === F.op), d = M.docsParId.get(doc ?? F.doc), s = M.statuts.get(o.id), p = M.docsParId.get(s.doc), paye = -o.montant;

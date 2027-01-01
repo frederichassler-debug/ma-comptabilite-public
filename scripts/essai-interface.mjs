@@ -300,6 +300,9 @@ ok(/55,20 €, prévue le 12 avril 2026/.test((await page.textContent('#fiche'))
   await page.click('#fiche [data-a=fermer]');
   const avant = await etat(); await page.locator('tbody tr', { hasText: 'EAU DU NORD' }).click();
   ok(avant === 'verifier,4690,' && /le compte est exact/.test(await page.textContent('#fiche')) && !/ourboire/.test(await page.textContent('#fiche')), 'la facture qui complète le montant est proposée'); await photo('9p-complement');
+  const vue = () => page.locator('#fiche dd', { hasText: 'eau-assurance.pdf' }).count();
+  await page.click('#fiche [data-a=voir-aussi]'); ok(await vue() === 1 && await etat() === 'verifier,4690,' && /le compte est exact/.test(await page.textContent('#fiche')), 'elle s’ouvre d’abord, rien n’est encore joint');
+  await page.click('#fiche [data-a=retour]'); ok(await vue() === 0 && await etat() === 'verifier,4690,', '« Retour » ne change rien'); await page.click('#fiche [data-a=voir-aussi]'); await photo('9p-voir-aussi');
   await page.click('#fiche [data-a=joindre]'); await page.locator('#jointes').waitFor();
   ok(await etat() === 'justifie,4690,130' && /font le montant payé/.test(await page.textContent('#jointes')), 'les deux ensemble font le compte : dépense justifiée');
   await page.locator('#jointes [data-a=nommer]').click(); await page.fill('#jointes [name=fournisseur]', 'Assurance des Fuites'); await page.click('#jointes [data-form=fournisseur] button'); await page.locator('#jointes b', { hasText: 'Assurance des Fuites' }).waitFor();
