@@ -16,6 +16,7 @@ import { creerImpots } from './impots.js';
 import { creerMails } from './mails.js';
 import { creerImpression } from './impression.js';
 import { creerOutils } from './outils.js';
+import { direDepense, proposerPieces } from './coeur/pieces.js';
 import { creerSeries } from './series.js';
 
 const $ = (s) => document.querySelector(s);
@@ -344,23 +345,28 @@ function allerFiche(id) { F.op = id; F.doc = M.statuts.get(id)?.doc ?? null; F.c
 
 /** Ce que les factures déjà rattachées n'expliquent pas dans le montant payé. */
 const resteAPayer = (o) => Math.abs(o.montant) - piecesDe({ ...M.statuts.get(o.id), ticket: null }).reduce((t, id) => t + (M.docsParId.get(id)?.total?.montant ?? 0), 0);
+/** Une facture et le ticket CB du même achat, au même montant. */
+const ensemble = (a, b) => !!a?.total && a.total.montant === b?.total?.montant && !!a.ticketCarte !== !!b.ticketCarte && !a.depot && !b.depot;
 /** La facture libre qui fait tout juste le compte avec la pièce proposée : assurance, livraison, deuxième colis. */
 function complement(o, d) {
   const reste = Math.abs(o.montant) - d.total.montant, u = docsUtilises(), l = reste <= 0 ? [] : M.docs.filter((x) => x.id !== d.id && !u.has(x.id) && !x.depot && !x.ticketCarte && x.total?.montant === reste && x.date && Math.abs(ecartJours(x.date, d.date ?? jourOperation(o))) <= 15);
   return l.length === 1 ? l[0] : null;
 }
 
-function piecesProches(o) {
-  const q = normaliser(F.cherche), u = docsUtilises(), deja = F.joindre ? [...piecesDe(M.statuts.get(o.id)), ...Object.values(M.e.decisions).filter((x) => x.choix === 'piece').map((x) => x.doc)] : [];
-  // Pour une facture à ajouter, le montant qui manque et le jour de l'achat guident mieux que le total.
-  const manque = F.joindre ? resteAPayer(o) : 0, vise = manque > 0 ? manque : Math.abs(o.montant), jour = F.joindre ? jourOperation(o) : o.date;
-  return M.docs.filter((d) => !deja.includes(d.id)).filter((d) => !q || normaliser(`${d.fournisseur || ''} ${d.nom} ${d.total ? (d.total.montant / 100).toFixed(2).replace('.', ',') : ''}`).includes(q))
-    .map((d) => ({ d, pris: u.has(d.id) && u.get(d.id).op !== o.id, k: (d.total ? Math.min(100, (Math.abs(d.total.montant - vise) / vise) * 100) : 100) + (d.date ? Math.min(60, Math.abs(ecartJours(d.date, jour))) : 60) }))
-    .sort((a, b) => a.pris - b.pris || a.k - b.k).slice(0, 40);
-}
 function listePieces(o) {
-  return piecesProches(o).map(({ d, pris }) => `<button type="button" data-a="voir-piece" data-doc="${d.id}"><span class="libelle">${esc(d.fournisseur || d.nom)}<br><span class="doux">${d.date ? dateFr(d.date) : 'date illisible'}, ${esc(d.nom.slice(0, 50))}${d.echeances?.length ? ', échéancier' : pris ? ', déjà rattachée' : ''}</span></span><span class="nb">${d.total ? euros(d.total.montant) : '—'}</span></button>`).join('') || '<p style="padding:12px">Aucune pièce trouvée.</p>';
+  const parId = new Map(M.e.operations.map((x) => [x.id, x])), prises = new Map();
+  for (const [id, u] of docsUtilises()) if (u.op !== o.id && parId.has(u.op)) prises.set(id, parId.get(u.op));
+  const l = proposerPieces({ op: o, docs: M.docs, exclues: new Set(F.joindre ? piecesDe(M.statuts.get(o.id)) : []), prises, cherche: F.cherche, manque: F.joindre ? resteAPayer(o) : 0 });
+  return l.map(({ doc: d, raison, prise }) => `<button type="button" data-a="voir-piece" data-doc="${d.id}"><span class="libelle">${esc(d.fournisseur || d.nom)}<br><span class="doux">${d.date ? dateFr(d.date) : 'date illisible'}, ${esc(d.nom.slice(0, 50))}${d.ticketCarte ? ', ticket CB' : ''}${d.echeances?.length ? ', échéancier' : ''}</span>${raison ? `<br><b class="raison">${esc(raison)}</b>` : ''}${prise && !d.echeances?.length ? `<br><span class="doux">Déjà avec ${esc(direDepense(prise))}</span>` : ''}</span><span class="nb">${d.total ? euros(d.total.montant) : '—'}</span></button>`).join('')
+    || `<p style="padding:12px">Aucune pièce trouvée dans Factures › Pro.${F.cherche ? ' Essayez un seul mot, ou le montant.' : ''}</p>`;
 }
+/** La dépense qui a déjà cette pièce, ou rien. Un échéancier sert à plusieurs. */
+function dejaAvec(d, o) {
+  const u = d && !d.echeances?.length && docsUtilises().get(d.id);
+  return u && u.op !== o.id ? M.e.operations.find((x) => x.id === u.op) : null;
+}
+/** Une pièce que vous aviez choisie pour une autre dépense la quitte : sans cela, elle servirait deux fois. */
+const liberer = (d, o) => (d.echeances?.length ? [] : Object.entries(M.e.decisions).filter(([op, x]) => op !== o.id && x.choix === 'piece' && x.doc === d.id).map(([op]) => ({ type: 'decision', op, choix: 'annuler' })));
 
 /** Nom proposé pour une pièce sans fournisseur : celui déjà écrit pour le même magasin, sinon celui que la banque écrit. */
 function nomPropose(d, o) {
@@ -380,6 +386,7 @@ function fiche() {
   const pourboire = ecart && modePaiement(o) === 'carte' && pourboireProbable(...ecart) && !achatEnLigne(o, d) ? ecart[1] - ecart[0] : 0;
   const aussi = ecart && propose && !autre && o.montant < 0 && complement(o, d);
   const joint = d && s.doc === d.id && M.docsParId.get(s.ticket), seul = d && s.doc === d.id && s.ticketSeul;
+  const ailleurs = autre && dejaAvec(d, o);
   const ajout = autre && F.joindre, jointes = (s.jointes ?? []).map((id) => M.docsParId.get(id)), principale = M.docsParId.get(s.doc);
   const suite = F.serie ? F.serie.filter((id) => id !== o.id && M.statuts.get(id)?.statut === 'verifier').length : 0;
   $('#fiche').innerHTML = `<div class="fiche"><div class="gauche">
@@ -393,7 +400,8 @@ function fiche() {
     ${seul ? `<div class="bloc"><p class="fort-t">Ticket seul</p><p class="doux">C’est un ticket CB, pas la facture. Elle vous est réclamée dans « À faire ». Une fois scannée, elle viendra ici et le ticket restera joint.</p><div class="boutons">${btn('Le ticket suffit', 'nature', { doc: d.id, nature: 'suffit' })}${btn('C’est la facture', 'nature', { doc: d.id, nature: 'facture' })}</div></div>`
       : d && dep && !d.depot && s.doc === d.id && o.montant < 0 ? `<div>${btn(d.ticketSuffit ? 'Attendre quand même la facture' : 'C’est un ticket CB', 'nature', { doc: d.id, nature: 'ticket' })}</div>` : ''}
     ${ecart ? `<div class="deux-montants"><div>Lu sur la pièce<b class="nb">${euros(ecart[0])}</b></div><div>Payé à la banque<b class="nb">${euros(ecart[1])}</b></div></div><p class="doux">${aussi ? `Avec ${esc(aussi.fournisseur || aussi.nom)}, ${euros(aussi.total.montant)}, le ${dateFr(aussi.date)}, le compte est exact.` : pourboire ? 'Un pourboire ou une erreur au moment du scan peut l’expliquer. Le fichier n’est pas modifié.' : 'Une autre facture (assurance, livraison) ou une erreur de lecture peut l’expliquer. Le fichier n’est pas modifié.'}</p>` : ''}
-    ${ajout ? `<p class="doux">${d.total && d.total.montant === resteAPayer(o) ? `Avec celle de ${esc(principale?.fournisseur || principale?.nom || 'la dépense')}, ${euros(principale?.total?.montant ?? 0)}, le compte est exact : ${euros(Math.abs(o.montant))}.` : `Cette facture accompagnera celle de ${esc(principale?.fournisseur || principale?.nom || 'la dépense')}, sans s’ajouter au montant payé.`}</p><div class="boutons">${btn('Ajouter à ce paiement', 'joindre', {}, true)}${btn('Retour', 'retour')}</div>` : dep ? `<div class="boutons">
+    ${ailleurs ? `<p class="bloc">Cette pièce est déjà avec une autre dépense : ${esc(direDepense(ailleurs))}. Si vous la prenez ici, l’autre sera de nouveau à justifier.</p>` : ''}
+    ${ajout ? `<p class="doux">${ensemble(d, principale) ? 'Même montant : la facture et son ticket CB, gardés ensemble pour ce paiement.' : d.total && d.total.montant === resteAPayer(o) ? `Avec celle de ${esc(principale?.fournisseur || principale?.nom || 'la dépense')}, ${euros(principale?.total?.montant ?? 0)}, le compte est exact : ${euros(Math.abs(o.montant))}.` : `Cette facture accompagnera celle de ${esc(principale?.fournisseur || principale?.nom || 'la dépense')}, sans s’ajouter au montant payé.`}</p><div class="boutons">${btn(ailleurs ? 'La déplacer vers ce paiement' : 'Ajouter à ce paiement', 'joindre', {}, !ailleurs)}${btn('Retour', 'retour')}</div>` : dep ? `<div class="boutons">
       ${aussi ? btn(`Voir l’autre facture, ${euros(aussi.total.montant)}`, 'voir-aussi', { doc: aussi.id }, true) : ''}
       ${pourboire ? btn(`C’est un pourboire de ${euros(pourboire)}`, 'decider', { choix: 'piece', corriger: 1, pourboire }, !aussi) : ''}
       ${ecart ? btn(`Montant mal lu, retenir ${euros(ecart[1])}`, 'decider', { choix: 'piece', corriger: 1 }, !pourboire && !aussi && ecart[0] > ecart[1]) : ''}
@@ -405,7 +413,7 @@ function fiche() {
       ${['manquant', 'verifier'].includes(s.statut) ? btn('Ticket perdu', 'decider', { choix: 'perdu' }) : ''}
       ${s.statut === 'aucun' && !s.parVous ? btn('Attendre une facture', 'decider', { choix: 'attendue' }) : ''}
       ${s.parVous || M.e.decisions[o.id]?.choix ? btn('Annuler ma réponse', 'decider', { choix: 'annuler' }) : ''}</div>
-    ${F.choisir ? `<label class="champ">${F.joindre ? 'Chercher la facture à ajouter' : 'Chercher une pièce'}<input type="search" id="cherche-piece" value="${esc(F.cherche)}" placeholder="Fournisseur ou montant"></label><div class="choix-piece" id="pieces">${listePieces(o)}</div>` : ''}
+    ${F.choisir ? `<label class="champ">${F.joindre ? 'Chercher la facture à ajouter' : 'Chercher une pièce'}<input type="search" id="cherche-piece" value="${esc(F.cherche)}" placeholder="Fournisseur, montant ou mot de la facture"></label><div class="choix-piece" id="pieces">${listePieces(o)}</div>` : ''}
     ${['manquant', 'verifier'].includes(s.statut) && !F.choisir ? `<div class="bloc"><p class="fort-t">Cette dépense n’a jamais de facture ?</p>${cle ? `<label class="case"><input type="checkbox" id="toujours"> Retenir pour tous les libellés avec « ${esc(cle)} »</label>` : ''}<div>${btn('Pas de facture attendue', 'decider', { choix: 'aucun' })}</div></div>` : ''}` : ''}
     ${F.serie ? `<div class="boutons">${F.vues.length ? btn('Revenir à la précédente', 'precedente') : ''}${btn(suite ? `Passer à la suivante (${suite})` : 'Terminer', 'suivante')}</div>` : ''}
   </div><div class="apercu" id="apercu">${d ? '<p class="doux">Ouverture de la pièce…</p>' : `<p class="doux">${dep ? 'Aucune pièce rattachée.' : 'Aucune pièce attendue pour une recette.'}</p>`}</div></div>`;
@@ -580,9 +588,16 @@ const actions = {
     const o = M.e.operations.find((x) => x.id === F.op), d = M.docsParId.get(doc ?? F.doc), s = M.statuts.get(o.id), p = M.docsParId.get(s.doc), paye = -o.montant;
     const piece = (x) => ({ type: 'decision', op: o.id, choix: 'piece', doc: x.id, libelle: o.libelle, fournisseur: x.fournisseur });
     const total = [d, ...piecesDe({ ...s, ticket: null }).map((id) => M.docsParId.get(id))].reduce((t, x) => t + (x?.total?.montant ?? NaN), 0);
+    if (ensemble(d, p)) {
+      const [ticket, facture] = d.ticketCarte ? [d, p] : [p, d];
+      await noter(...liberer(d, o), { type: 'lien', ticket: ticket.id, facture: facture.id, reponse: true }, piece(facture));
+      allerFiche(o.id);
+      return dire('C’est noté : la facture et son ticket sont ensemble.');
+    }
+    const libre = liberer(d, o);
     // La facture au montant payé passe devant, dans quelque ordre que vous les ajoutiez.
-    if (p && !p.echeances?.length && d.total?.montant === paye && p.total?.montant !== paye && !M.e.decisions[o.id]?.pourboire) await noter(piece(d), { type: 'joindre', op: o.id, doc: p.id });
-    else await noter({ type: 'joindre', op: o.id, doc: d.id }, ...(p && s.statut === 'verifier' && total === paye ? [piece(p)] : []));
+    if (p && !p.echeances?.length && d.total?.montant === paye && p.total?.montant !== paye && !M.e.decisions[o.id]?.pourboire) await noter(...libre, piece(d), { type: 'joindre', op: o.id, doc: p.id });
+    else await noter(...libre, { type: 'joindre', op: o.id, doc: d.id }, ...(p && s.statut === 'verifier' && total === paye ? [piece(p)] : []));
     allerFiche(o.id);
     dire(total === paye ? 'C’est noté : ensemble, les factures font le montant payé.' : 'C’est noté : les factures sont ensemble pour ce paiement.');
   },
@@ -591,6 +606,7 @@ const actions = {
     const o = M.e.operations.find((x) => x.id === F.op), d = M.docsParId.get(F.doc), evs = [];
     if (choix === 'aucun' && $('#toujours')?.checked) evs.push({ type: 'regle', mots: cleLibelle(o.libelle), raison: 'Votre règle' });
     else evs.push({ type: 'decision', op: o.id, choix, ...(['piece', 'rejet'].includes(choix) ? { doc: d.id } : {}), ...(choix === 'piece' ? { libelle: o.libelle, fournisseur: d.fournisseur, ...(pourboire ? { pourboire: Number(pourboire) } : {}) } : {}) });
+    if (choix === 'piece') evs.unshift(...liberer(d, o));
     if (choix === 'piece' && M.e.jointes[d.id]) evs.push({ type: 'joindre', op: M.e.jointes[d.id], doc: d.id, actif: false });
     if (joindre) evs.push({ type: 'joindre', op: o.id, doc: joindre });
     if (choix === 'annuler') for (const doc of M.statuts.get(o.id).jointes ?? []) evs.push({ type: 'joindre', op: o.id, doc, actif: false });
@@ -616,7 +632,7 @@ document.addEventListener('input', (ev) => {
   if (ev.target.dataset.f) { V[ev.target.dataset.f] = ev.target.value; V.tout = false; if (ev.target.type === 'search') redessinerListe(); else rendre(); }
   const corr = ev.target.closest('[data-form=correction], [data-form=paire]');
   if (corr) K.saisies[corr.dataset.doc] = Object.fromEntries(new FormData(corr));
-  if (ev.target.id === 'cherche-piece') { F.cherche = ev.target.value; $('#pieces').innerHTML = listePieces(M.e.operations.find((o) => o.id === F.op)); }
+  if (ev.target.id === 'cherche-piece') { F.cherche = ev.target.value; $('#pieces').innerHTML = listePieces(M.e.operations.find((o) => o.id === F.op)); $('#pieces').scrollTop = 0; }
 });
 document.addEventListener('change', async (ev) => {
   const t = ev.target, d = t.dataset;

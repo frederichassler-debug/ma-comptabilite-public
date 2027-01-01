@@ -306,6 +306,13 @@ ok(/55,20 €, prévue le 12 avril 2026/.test((await page.textContent('#fiche'))
   await page.click('#fiche [data-a=joindre]'); await page.locator('#jointes').waitFor();
   ok(await etat() === 'justifie,4690,130' && /font le montant payé/.test(await page.textContent('#jointes')), 'les deux ensemble font le compte : dépense justifiée');
   await page.locator('#jointes [data-a=nommer]').click(); await page.fill('#jointes [name=fournisseur]', 'Assurance des Fuites'); await page.click('#jointes [data-form=fournisseur] button'); await page.locator('#jointes b', { hasText: 'Assurance des Fuites' }).waitFor();
-  ok(await etat() === 'justifie,4690,130' && /eau-assurance\.pdf/.test(await page.textContent('#jointes')) && await page.evaluate(() => { const d = window.__M.docs.find((x) => x.nom === 'eau-assurance.pdf'); return d.fournisseur === 'Assurance des Fuites' && !d.corrige && d.date === d.lu.date; }), 'fournisseur écrit dans la fiche, fichier dessous, montant et date inchangés'); await photo('9r-nom-fournisseur'); await page.click('#fiche [data-a=fermer]'); }
+  ok(await etat() === 'justifie,4690,130' && /eau-assurance\.pdf/.test(await page.textContent('#jointes')) && await page.evaluate(() => { const d = window.__M.docs.find((x) => x.nom === 'eau-assurance.pdf'); return d.fournisseur === 'Assurance des Fuites' && !d.corrige && d.date === d.lu.date; }), 'fournisseur écrit dans la fiche, fichier dessous, montant et date inchangés'); await photo('9r-nom-fournisseur'); await page.click('#fiche [data-a=fermer]');
+  // Une pièce déjà prise ailleurs se voit, le programme dit où, et elle change de dépense si on le veut.
+  const martin = () => page.evaluate(() => { const o = window.__M.e.operations.find((x) => /NETTOYAGE MARTIN/.test(x.libelle)); return (window.__M.statuts.get(o.id).jointes ?? []).map((id) => window.__M.docsParId.get(id).nom).join(); });
+  await page.locator('tbody tr', { hasText: 'NETTOYAGE MARTIN' }).first().click(); await page.click('#fiche [data-a=choisir][data-joindre]'); await page.fill('#cherche-piece', 'assurance fuites'); await photo('9s-deja-prise');
+  ok(/Déjà avec PRLV SEPA EAU DU NORD/.test(await page.textContent('#pieces')), 'pièce prise ailleurs : montrée, avec sa dépense');
+  await page.locator('#pieces button', { hasText: 'Assurance des Fuites' }).click(); ok(/déjà avec une autre dépense/.test(await page.textContent('#fiche')) && await martin() === '', 'rien ne bouge avant la réponse');
+  await page.click('#fiche [data-a=joindre]'); await page.locator('#jointes').waitFor(); ok(await martin() === 'eau-assurance.pdf' && await etat() !== 'justifie,4690,130', 'déplacée vers ce paiement, l’autre la perd');
+  await page.click('#jointes [data-a=detacher]'); await page.waitForFunction(() => !document.querySelector('#jointes')); await page.click('#fiche [data-a=fermer]'); }
 ok(!erreurs.length, `aucune erreur ni appel extérieur${erreurs.length ? ` : ${erreurs.join(' | ')}` : ''}`);
 await nav.close();
