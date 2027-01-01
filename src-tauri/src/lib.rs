@@ -314,6 +314,81 @@ async fn effacer_originaux(racine: String, actions: Vec<Action>) -> Result<Vec<R
 
 // ---------- Données du programme ----------
 
+// ---------- Sauvegarde sur un disque externe ----------
+
+#[derive(Serialize, Debug, Default)]
+struct Bilan {
+    copies: u32,
+    deja: u32,
+    echecs: Vec<String>,
+}
+
+/// Copie « Factures » dans « Sauvegarde Factures ». Seuls les fichiers nouveaux ou plus récents sont copiés, et rien n'est effacé sur le disque.
+#[tauri::command]
+async fn sauvegarder(racine: String, vers: String) -> Result<Bilan, String> {
+    tauri::async_runtime::spawn_blocking(move || sauver(Path::new(&racine), Path::new(&vers))).await.map_err(|e| e.to_string())?
+}
+
+fn sauver(racine: &Path, disque: &Path) -> Result<Bilan, String> {
+    let source = dossier_factures(racine)?;
+    let (r, d) = (fs::canonicalize(racine).map_err(|e| e.to_string())?, fs::canonicalize(disque).map_err(|_| "Ce disque est introuvable")?);
+    if d.starts_with(&r) {
+        return Err("choisissez un disque externe, pas le dossier Comptabilité".into());
+    }
+    let mut bilan = Bilan::default();
+    sauver_dossier(&source, &source, &disque.join("Sauvegarde Factures"), 0, &mut bilan)?;
+    Ok(bilan)
+}
+
+fn sauver_dossier(base: &Path, de: &Path, vers: &Path, profondeur: u32, bilan: &mut Bilan) -> Result<(), String> {
+    fs::create_dir_all(vers).map_err(|e| e.to_string())?;
+    for e in fs::read_dir(de).map_err(|e| e.to_string())? {
+        let Ok(e) = e else { bilan.echecs.push(format!("{} : contenu illisible", texte(de))); continue };
+        let nom = e.file_name().to_string_lossy().to_string();
+        let Ok(genre) = e.file_type() else { continue };
+        // Un fichier resté dans iCloud s'appelle « .Facture.pdf.icloud ».
+        let reel = match nom.strip_prefix('.').and_then(|n| n.strip_suffix(".icloud")) {
+            Some(n) => n.to_string(),
+            None if cache(&nom) => continue,
+            None => nom,
+        };
+        let (a, b) = (de.join(&reel), vers.join(&reel));
+        let fait = if genre.is_dir() && profondeur < 32 {
+            sauver_dossier(base, &a, &b, profondeur + 1, bilan).map(|_| None)
+        } else if genre.is_file() {
+            sauver_fichier(&a, &b).map(Some)
+        } else {
+            continue;
+        };
+        match fait {
+            Ok(Some(true)) => bilan.copies += 1,
+            Ok(Some(false)) => bilan.deja += 1,
+            Ok(None) => {}
+            Err(x) => bilan.echecs.push(format!("{} : {x}", texte(a.strip_prefix(base).unwrap_or(&a)))),
+        }
+    }
+    Ok(())
+}
+
+/// Rend vrai si le fichier a été copié. La copie est écrite à côté, relue, puis mise en place : une coupure n'abîme pas l'ancienne.
+fn sauver_fichier(de: &Path, vers: &Path) -> Result<bool, String> {
+    let err = |e: std::io::Error| e.to_string();
+    attendre_icloud(de)?;
+    let quand = |p: &Path| fs::metadata(p).and_then(|m| Ok((m.len(), m.modified()?)));
+    let (taille, date) = quand(de).map_err(err)?;
+    if let Ok((t, d)) = quand(vers) {
+        // Certains disques arrondissent l'heure à deux secondes.
+        let plus_recent = date.duration_since(d).is_ok_and(|x| x > Duration::from_secs(2));
+        if !plus_recent && (t == taille || d > date + Duration::from_secs(2)) {
+            return Ok(false);
+        }
+    }
+    let provisoire = vers.with_file_name(format!("{}.copie", vers.file_name().unwrap_or_default().to_string_lossy()));
+    let _ = fs::remove_file(&provisoire);
+    copier(de, &provisoire).and_then(|_| fs::rename(&provisoire, vers).map_err(err)).inspect_err(|_| { let _ = fs::remove_file(&provisoire); })?;
+    Ok(true)
+}
+
 fn dossier_donnees(app: &tauri::AppHandle) -> Result<PathBuf, String> {
     // MA_COMPTA_DONNEES sert aux essais automatiques.
     let d = match std::env::var_os("MA_COMPTA_DONNEES") {
@@ -557,7 +632,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             sous_dossiers, lister, lire, journal_lire, journal_ajouter, cache_lire, cache_ecrire, synchroniser, ecrire_aide, ouvrir, montrer, imprimer, ouvrir_banque,
-            classer, annuler_classement, effacer_originaux,
+            classer, annuler_classement, effacer_originaux, sauvegarder,
             mail::mail_connecter, mail::mail_oublier, mail::mail_relever, mail::mail_ranger, mail::mail_regles, mail::ouvrir_site,
             liseuse::scan_tree, liseuse::list_pdfs, liseuse::sync_defaults, liseuse::sync_read, liseuse::sync_write, liseuse::file_fingerprint, liseuse::relink_files
         ])
@@ -576,6 +651,30 @@ mod tests {
         assert_eq!(nom_reel(".cache.pdf"), None);
         assert_eq!(nom_reel("identifiants.py"), None);
         assert_eq!(nom_reel(".notes.txt.icloud"), None);
+    }
+
+    #[test]
+    fn sauvegarde_sur_disque() {
+        let t = tempfile::tempdir().unwrap();
+        let (r, d) = (t.path().join("Compta"), t.path().join("disque"));
+        fs::create_dir_all(r.join("Factures/Pro/2026/Eau")).unwrap();
+        fs::create_dir_all(&d).unwrap();
+        let (f, s) = (r.join("Factures/Pro/2026/Eau/a.pdf"), d.join("Sauvegarde Factures/Pro/2026/Eau/a.pdf"));
+        fs::write(&f, b"un").unwrap();
+        fs::write(r.join("Factures/note.txt"), b"n").unwrap();
+        fs::write(r.join("Factures/.DS_Store"), b"n").unwrap();
+        let b = sauver(&r, &d).unwrap();
+        assert_eq!((b.copies, b.deja, b.echecs.len()), (2, 0, 0));
+        assert_eq!(sauver(&r, &d).unwrap().deja, 2);
+        // Modifié : recopié. Effacé dans Factures : gardé sur le disque.
+        fs::write(&f, b"deux").unwrap();
+        fs::File::options().write(true).open(&f).unwrap().set_modified(std::time::SystemTime::now() + Duration::from_secs(60)).unwrap();
+        assert_eq!(sauver(&r, &d).unwrap().copies, 1);
+        assert_eq!(fs::read(&s).unwrap(), b"deux");
+        fs::remove_file(&f).unwrap();
+        sauver(&r, &d).unwrap();
+        assert!(s.exists() && !d.join("Sauvegarde Factures/.DS_Store").exists());
+        assert!(sauver(&r, &r.join("Factures")).is_err());
     }
 
     #[test]

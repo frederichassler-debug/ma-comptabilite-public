@@ -567,6 +567,48 @@ async function recevoir(c) {
   return ranges;
 }
 
+// ---------- PDF téléchargés à la main ----------
+
+/** Une facture choisie par vous, hors des dossiers : le programme propose un fournisseur et une date, puis la copie à sa place. */
+export const telecharges = {
+  /** Dossiers de fournisseurs déjà connus, toutes années. */
+  fournisseurs: () => [...new Map(M.fichiersPro.map((r) => r.split(/[\\/]/)).filter((p) => p.length > 3 && !/^(FACTURETTES?|ESPECES|(A )?MENSUELLES?|RELEVES SECU)$/.test(normaliser(p[2]))).map((p) => [normaliser(p[2]), p[2]])).values()].sort((a, b) => a.localeCompare(b, 'fr')),
+  async lire(chemin) {
+    const x = { chemin, nom: chemin.split(/[\\/]/).at(-1), fournisseur: '', date: '' };
+    try {
+      const octets = await api.lire(chemin);
+      x.id = empreinte(octets);
+      const la = M.docsParId.get(x.id);
+      if (la) return { ...x, deja: true, vers: la.relatif };
+      const pdf = await ouvrirPdf(octets);
+      let texte;
+      try { texte = texteDesPages(await pagesDeTexte(pdf, 6)); } finally { pdf.destroy(); }
+      x.lu = analyserFacture({ relatif: x.nom, nom: x.nom }, texte);
+      // Le nom de dossier le plus cité dans le document, sinon ce que dit l'analyse.
+      const t = ` ${normaliser(`${x.nom} ${texte}`).replace(/[^A-Z0-9]+/g, ' ')} `, cite = (f) => t.split(` ${normaliser(f).replace(/[^A-Z0-9]+/g, ' ')} `).length - 1;
+      const connu = telecharges.fournisseurs().map((f) => [cite(f), f]).filter(([n]) => n).sort((a, b) => b[0] - a[0] || b[1].length - a[1].length)[0];
+      return { ...x, fournisseur: connu?.[1] ?? x.lu.fournisseur ?? '', date: x.lu.date ?? '' };
+    } catch (err) { console.error(err); return { ...x, erreur: String(err?.message ?? err) }; }
+  },
+  async ranger({ chemin, nom, id, lu }, { fournisseur, date, force }) {
+    fournisseur = fournisseur.trim();
+    if (!fournisseur || !/^20\d{2}-\d{2}-\d{2}$/.test(date)) throw new Error('il manque le fournisseur ou la date');
+    await relireDossiers();
+    const la = M.docsParId.get(id);
+    if (la) return { deja: true, vers: la.relatif };
+    const semblable = !force && dejaLa({ id, lu: lu ? { ...lu, date } : null, fournisseur, docs: M.docs, recus: {} });
+    if (semblable) return { fournisseur, date, semblable: semblable.relatif };
+    const annee = date.slice(0, 4), octets = await api.lire(chemin);
+    await chargerDossiers(annee);
+    const connu = telecharges.fournisseurs().find((f) => normaliser(f) === normaliser(fournisseur)) ?? fournisseur;
+    const vers = destination({ date, dateMail: date, fournisseur: connu, objet: nom, dossiers: M.dossiers[annee], fichiers: M.fichiersPro });
+    await api.mailRanger(M.e.reglages.racine, vers, enBase64(octets));
+    M.fichiersPro.push(vers);
+    actualiser();
+    return { vers, semblable: null };
+  },
+};
+
 // ---------- Anciennes 2035 ----------
 
 /** Lit les 2035 en PDF du dossier Comptabilité, sans rien y changer. Une par année ; un scan n'est pas lu. */
