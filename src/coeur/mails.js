@@ -23,7 +23,7 @@ export const cleRegle = (r) => `${r.de}|${r.sujet}`;
 export function appliquerMail(m, ev) {
   switch (ev.type) {
     case 'mail-regle': if (ev.regle) m.regles[ev.cle] = ev.regle; else delete m.regles[ev.cle]; break;
-    // issue : 'range' (fichier écrit), 'doublon' (déjà dans le dossier), 'attente' (à télécharger vous-même), 'fait' (c'est réglé).
+    // issue : 'range' (fichier écrit), 'doublon' (déjà dans le dossier), 'attente' (à télécharger vous-même), 'fait' (c'est réglé), 'autre' (pas une facture).
     // Deux ordinateurs peuvent avoir lu le même mail : une attente ne remplace jamais une facture déjà réglée.
     case 'mail-recu': if (ev.valeurs.issue !== 'attente' || !m.recus[ev.mail]) m.recus[ev.mail] = { ...m.recus[ev.mail], ...ev.valeurs }; break;
     case 'mail-ignore': if (ev.actif === false) delete m.ignores[ev.de]; else m.ignores[ev.de] = true; break;
@@ -45,6 +45,9 @@ export function dejaLa({ id, lu, fournisseur, docs, recus }) {
   const pris = new Set(Object.values(recus).map((r) => r.doc).filter(Boolean));
   return docs.find((d) => !pris.has(d.id) && !d.ticketCarte && d.total?.montant === lu.total.montant && d.date && Math.abs(ecartJours(d.date, lu.date)) <= 3 && (normaliser(d.fournisseur) === normaliser(fournisseur) || memeFournisseur(d.fournisseur, fournisseur))) ?? null;
 }
+
+/** Ce sujet annonce-t-il une facture ? */
+export const sujetDeFacture = (s) => /FACTURE|INVOICE|RECEIPT|\bRECU\b|ECHEANCE|QUITTANCE|LOYER/.test(normaliser(s));
 
 /** Un même mail joint parfois la facture et son reçu de paiement : la facture suffit. Un reçu d'un autre montant est gardé. */
 export function sansRecuEnDouble(pieces) {

@@ -25,6 +25,7 @@ const mails = [
   { cle: 'm4', de: 'recus@musique.test', sujet: 'Votre reçu', date: '2026-01-22', texte: 'Merci de votre achat.\n\nAbonnement\u00a0: 7,30 €\nTotal : 7,30 €\n🎵' },
   { cle: 'm5', de: 'client@telephone.test', sujet: 'Votre facture est disponible', date: '2026-01-25' },
   { cle: 'm6', de: 'compta@jardin.test', sujet: 'Facture entretien', date: '2026-01-28', pieces: [piece('Receipt-3.pdf', await facture('Jardin Vert paiement', 3, '28/01/2026', '75,00')), piece('Invoice-3.pdf', await facture('Jardin Vert', 3, '28/01/2026', '75,00'))] },
+  { cle: 'm9', de: 'factures@papeterie.test', sujet: 'Bienvenue chez nous', date: '2026-01-27' },
   { cle: 'm7', de: 'pub@boutique.test', sujet: 'Facture offerte !', date: '2026-01-29' },
   { cle: 'm8', de: 'factures@gazduport.test', sujet: 'Votre facture de février', date: '2026-02-02', rate: 'lien en panne' },
 ];
@@ -81,6 +82,7 @@ ok(r.m2?.issue === 'doublon', 'même PDF reçu deux fois : un seul fichier');
 ok(r.m3?.issue === 'doublon' && pdfs('Papeterie').length === 1, 'facture déjà dans le dossier : pas de copie');
 ok(r.m4?.issue === 'range' && pdfs('Musique').length === 1, 'mail transformé en PDF');
 ok(r.m5?.issue === 'attente', 'facture à télécharger soi-même');
+ok(r.m9?.issue === 'autre', 'mail d’un fournisseur connu, sans facture : aucun rappel');
 ok(!r.m8, 'lien en panne : sera réessayé');
 const docs = await page.evaluate(() => window.__M.docs.filter((d) => /Gaz du Port|Musique/.test(d.chemin)).map((d) => [d.fournisseur, d.date, d.total?.montant]));
 ok(docs.some((d) => d[2] === 6410) && docs.some((d) => d[2] === 730), `pièces lues comme les autres factures ${JSON.stringify(docs)}`);

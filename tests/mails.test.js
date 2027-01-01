@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { rejouer } from '../src/coeur/journal.js';
 import { analyserFacture } from '../src/coeur/factures.js';
-import { aTelecharger, cleRegle, dateRetenue, dejaLa, destination, expediteursInconnus, peutPrendre, regleMail, reglesActives, sansRecuEnDouble } from '../src/coeur/mails.js';
+import { aTelecharger, cleRegle, dateRetenue, dejaLa, destination, expediteursInconnus, peutPrendre, regleMail, reglesActives, sansRecuEnDouble, sujetDeFacture } from '../src/coeur/mails.js';
 
 const etat = (...l) => rejouer(l.map((x, i) => ({ id: `e${i}`, t: `2026-03-01T10:00:00.${String(i).padStart(3, '0')}Z`, ...x }))).mail;
 const doc = (id, fournisseur, date, montant, x = {}) => ({ id, fournisseur, date, total: { montant, sur: true }, ...x });
@@ -82,4 +82,8 @@ test('facture et reçu du même achat dans un mail : la facture seule', () => {
   assert.deepEqual(noms(p('Reçu.pdf'), p('Facture.pdf', 2400)), ['Facture.pdf']);
   assert.deepEqual(noms(p('Invoice-1.pdf', 2400), p('Receipt-9.pdf', 700)), ['Invoice-1.pdf', 'Receipt-9.pdf']);
   assert.deepEqual(noms(p('Receipt-9.pdf', 2400), p('Conditions.pdf')), ['Receipt-9.pdf', 'Conditions.pdf']);
+});
+
+test('un mail sans PDF n’est un rappel que si son sujet parle de facture', () => {
+  assert.deepEqual(['Votre reçu', 'Subscription receipt', 'Facture de mars', 'Mettez à jour votre compte', 'Bienvenue'].map(sujetDeFacture), [true, true, true, false, false]);
 });

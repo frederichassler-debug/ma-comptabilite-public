@@ -9,7 +9,7 @@ import { appliquer, calculer, compteDuNumero, idReleve, releveConnu, rejouer, tr
 
 import { lire2035 } from './coeur/fiscal.js';
 import { deplacements, familleDe } from './coeur/deplacement.js';
-import { aTelecharger, cleRegle, dateRetenue, dejaLa, destination, peutPrendre, regleMail, reglesActives, sansRecuEnDouble } from './coeur/mails.js';
+import { aTelecharger, cleRegle, dateRetenue, dejaLa, destination, peutPrendre, regleMail, reglesActives, sansRecuEnDouble, sujetDeFacture } from './coeur/mails.js';
 import { pairesPossibles, estDepot, proposerClassement } from './coeur/classement.js';
 
 const VERSION_LECTURE = 2, LECTURE_RELEVES = 2; // à augmenter quand la lecture change, pour tout relire
@@ -529,7 +529,8 @@ async function recevoir(c) {
   if (!pieces.length) {
     // Un lien en panne est réessayé pendant une semaine, puis la facture vous est demandée.
     if (c.rate && base.date > ajouterJours(aujourdhui(), -7)) return 0;
-    await consigner({ issue: 'attente' });
+    // Un fournisseur écrit aussi pour autre chose : sans PDF, seul un sujet de facture vaut un rappel.
+    await consigner({ issue: regle.mode === 'client' || c.rate || sujetDeFacture(c.sujet) ? 'attente' : 'autre' });
     return 0;
   }
   let ranges = 0, dernier = null;
