@@ -56,6 +56,8 @@ fs.writeFileSync('exemple/appli-cb.pdf', await pdfTexte([[20, 'APPLICRYPT', 14],
 fs.writeFileSync('exemple/appli-facture.pdf', await facture('AppliSem', '77', '24/02/2026', 84));
 for (const [n, d, t] of [[1, '03/03/2026', 31], [2, '12/03/2026', 52]]) fs.writeFileSync(`exemple/hangar-${n}.pdf`, await facture('SIRET 732 829 320 00074', n, d, t));
 fs.writeFileSync('exemple/reparateur.pdf', await facture('Atelier du Réparateur', '5', '18/01/2026', 52));
+fs.writeFileSync('exemple/eau.pdf', await facture('Eau du Nord', '6', '28/01/2026', 46.9));
+fs.writeFileSync('exemple/eau-assurance.pdf', await facture('Garantie Fuite', '7', '29/01/2026', 1.3));
 fs.writeFileSync('exemple/facture-40.pdf', await facture('Quincaillerie', '31', '20/02/2026', 40));
 ecrire('Factures/Pro/2026/Orange/facture (11).pdf', await facture('Orange SA', '88', '05/01/2026', 40));
 ecrire('Factures/Pro/2026/Orange/copie.pdf', fs.readFileSync(`${base}/Factures/Pro/2026/Orange/facture (11).pdf`));

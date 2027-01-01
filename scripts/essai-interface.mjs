@@ -283,5 +283,24 @@ ok(/55,20 €, prévue le 12 avril 2026/.test((await page.textContent('#fiche'))
   await page.click('#fiche [data-a=choisir][data-joindre]'); await page.fill('#cherche-piece', '59,90'); await page.locator('#pieces button').first().click(); await page.click('#fiche [data-a=joindre]');
   ok(await attendre('justifie,5990,5200'), 'la facture au montant payé passe devant');
   await page.locator('#fiche [data-a=decider][data-choix=annuler]').click(); ok(await attendre('justifie,5990,'), '« Annuler ma réponse » détache aussi'); await page.click('#fiche [data-a=fermer]'); await fiche.waitFor({ state: 'hidden' }); }
+// Deux factures qui s'additionnent : la seconde est proposée, et la dépense est justifiée en un clic.
+{ for (const n of ['eau', 'eau-assurance']) fs.copyFileSync(`exemple/${n}.pdf`, `exemple/Comptabilité/Factures/Pro/2026/Divers/${n}.pdf`);
+  // Une lecture déjà lancée juste avant la copie ne voit pas les fichiers : on redemande.
+  for (let i = 0; i < 20 && !await page.evaluate(() => window.__M.docs.some((d) => d.nom === 'eau-assurance.pdf')); i++) { await page.click('[data-a=actualiser]'); await page.waitForTimeout(500); } await calme();
+  const etat = () => page.evaluate(() => { const o = window.__M.e.operations.find((x) => /EAU DU NORD/.test(x.libelle)), s = window.__M.statuts.get(o.id), nom = (id) => window.__M.docsParId.get(id)?.total.montant; return [s.statut, nom(s.doc), (s.jointes ?? []).map(nom)].join(); });
+  // Vérifier une par une : on avance, on répond, et on peut revenir sur la précédente.
+  const fiche = page.locator('#fiche'), titreFiche = () => page.textContent('#fiche-titre'), bouton = (a) => page.locator(`#fiche [data-a=${a}]`), passer = async (geste, avant) => { await geste(); await page.waitForFunction((t) => document.querySelector('#fiche-titre')?.textContent !== t, avant); return titreFiche(); };
+  await page.click('[data-a=serie-liste]'); await fiche.waitFor(); const un = await titreFiche();
+  ok(await bouton('precedente').count() === 0 && await bouton('suivante').count() === 1, 'première pièce : pas de retour possible');
+  const deux = await passer(() => bouton('suivante').click(), un);
+  ok(await passer(() => bouton('precedente').click(), deux) === un, '« Revenir à la précédente » rouvre la pièce passée');
+  await passer(() => page.locator('#fiche [data-choix=perdu]').click(), un); await photo('9q-precedente'); await passer(() => bouton('precedente').click(), deux);
+  ok(/Ticket perdu/.test(await fiche.textContent()) && await page.locator('#fiche [data-choix=annuler]').count() === 1, 'même déjà répondue, elle se rouvre et se corrige');
+  await page.click('#fiche [data-choix=annuler]'); await page.locator('#fiche [data-choix=perdu]').waitFor(); ok(await passer(() => bouton('suivante').click(), un) === deux, 'puis on reprend où on en était');
+  await page.click('#fiche [data-a=fermer]');
+  const avant = await etat(); await page.locator('tbody tr', { hasText: 'EAU DU NORD' }).click();
+  ok(avant === 'verifier,4690,' && /le compte est exact/.test(await page.textContent('#fiche')) && !/ourboire/.test(await page.textContent('#fiche')), 'la facture qui complète le montant est proposée'); await photo('9p-complement');
+  await page.click('#fiche [data-a=joindre]'); await page.locator('#jointes').waitFor();
+  ok(await etat() === 'justifie,4690,130' && /font le montant payé/.test(await page.textContent('#jointes')), 'les deux ensemble font le compte : dépense justifiée'); await page.click('#fiche [data-a=fermer]'); }
 ok(!erreurs.length, `aucune erreur ni appel extérieur${erreurs.length ? ` : ${erreurs.join(' | ')}` : ''}`);
 await nav.close();

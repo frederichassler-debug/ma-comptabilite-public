@@ -711,3 +711,12 @@ test('jour de prélèvement écrit sur la facture : chaque mois retrouve le sien
   assert.deepEqual(['a', 'b'].map((x) => [r.get(x).statut, r.get(x).doc]), [['justifie', 'mars'], ['justifie', 'avril']]);
   assert.equal(rapprocher([ops[1]], [d('mars', '2025-03-31', '2025-04-25')]).get('b').statut, 'manquant');
 });
+
+test('achat en ligne : jamais de pourboire proposé, l’écart reste à vérifier', () => {
+  const a = op('a', '2025-05-12', 'CB BOUTIQUE PAYMENTS', -10300), d = doc('d', 'Boutique', '2025-05-12', 10000);
+  const s = rapprocher([a], [d]).get('a');
+  assert.equal(s.statut, 'verifier'); assert.doesNotMatch(s.raison, /ourboire/);
+  const b = op('b', '2025-05-12', 'CB BOUTIQUE', -10300);
+  assert.match(rapprocher([b], [d]).get('b').raison, /Pourboire probable/);
+  assert.doesNotMatch(rapprocher([b], [{ ...d, entete: 'ADRESSE DE LIVRAISON' }]).get('b').raison, /ourboire/);
+});

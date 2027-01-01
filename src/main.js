@@ -5,7 +5,7 @@ import '@fontsource/libre-franklin/600.css';
 import { api } from './api.js';
 import { M, demarrer, actualiser, noter, surChangement, aujourdhui, relevesEnAttente, relevesNonReconnus, propositions, reprendre, chargerDossiers, anneesClassables, classer, annulerClassement, effacerOriginaux, rangementSeul, placeDansFactures, deplacer, annulerDeplacement, importerReleves, ajouterReleve, aideReleve, surAvancement, geste, chercher2035, mails, telecharges, fournisseurRetenu, carteDuDoc } from './moteur.js';
 import { euros, dateFr, dateCourte, ajouterJours, ecartJours, normaliser, MOIS } from './coeur/texte.js';
-import { STATUTS, MODES, piecesDe, echeanceDe, ticketsSansFacture, pourboireProbable, jourOperation, cleLibelle, estVersementEspeces, modePaiement } from './coeur/rapprochement.js';
+import { STATUTS, MODES, piecesDe, achatEnLigne, echeanceDe, ticketsSansFacture, pourboireProbable, jourOperation, cleLibelle, estVersementEspeces, modePaiement } from './coeur/rapprochement.js';
 import { relevesADemander, relevesParMois, nomPeriode, trousDeSolde } from './coeur/rappels.js';
 import { comptesSuivis, soldeCompte } from './coeur/journal.js';
 import { ouvrirPdf, dessiner } from './pdf.js';
@@ -334,14 +334,24 @@ function reglages() {
 
 // ---------- Fiche d'une opération ----------
 
-const F = { op: null, doc: null, choisir: false, joindre: false, cherche: '', serie: null, jeton: 0 };
-function ouvrirFiche(id, serie = null) { F.serie = serie; allerFiche(id); if (!$('#fiche').open) $('#fiche').showModal(); }
+const F = { op: null, doc: null, choisir: false, joindre: false, cherche: '', serie: null, vues: [], jeton: 0 };
+function ouvrirFiche(id, serie = null) { F.serie = serie; F.vues = []; allerFiche(id); if (!$('#fiche').open) $('#fiche').showModal(); }
 function allerFiche(id) { F.op = id; F.doc = M.statuts.get(id)?.doc ?? null; F.choisir = F.joindre = false; F.cherche = ''; fiche(); }
+
+/** Ce que les factures déjà rattachées n'expliquent pas dans le montant payé. */
+const resteAPayer = (o) => Math.abs(o.montant) - piecesDe({ ...M.statuts.get(o.id), ticket: null }).reduce((t, id) => t + (M.docsParId.get(id)?.total?.montant ?? 0), 0);
+/** La facture libre qui fait tout juste le compte avec la pièce proposée : assurance, livraison, deuxième colis. */
+function complement(o, d) {
+  const reste = Math.abs(o.montant) - d.total.montant, u = docsUtilises(), l = reste <= 0 ? [] : M.docs.filter((x) => x.id !== d.id && !u.has(x.id) && !x.depot && !x.ticketCarte && x.total?.montant === reste && x.date && Math.abs(ecartJours(x.date, d.date ?? jourOperation(o))) <= 15);
+  return l.length === 1 ? l[0] : null;
+}
 
 function piecesProches(o) {
   const q = normaliser(F.cherche), u = docsUtilises(), deja = F.joindre ? [...piecesDe(M.statuts.get(o.id)), ...Object.values(M.e.decisions).filter((x) => x.choix === 'piece').map((x) => x.doc)] : [];
+  // Pour une facture à ajouter, le montant qui manque et le jour de l'achat guident mieux que le total.
+  const manque = F.joindre ? resteAPayer(o) : 0, vise = manque > 0 ? manque : Math.abs(o.montant), jour = F.joindre ? jourOperation(o) : o.date;
   return M.docs.filter((d) => !deja.includes(d.id)).filter((d) => !q || normaliser(`${d.fournisseur || ''} ${d.nom} ${d.total ? (d.total.montant / 100).toFixed(2).replace('.', ',') : ''}`).includes(q))
-    .map((d) => ({ d, pris: u.has(d.id) && u.get(d.id).op !== o.id, k: (d.total ? Math.min(100, (Math.abs(d.total.montant - Math.abs(o.montant)) / Math.abs(o.montant)) * 100) : 100) + (d.date ? Math.min(60, Math.abs(ecartJours(d.date, o.date))) : 60) }))
+    .map((d) => ({ d, pris: u.has(d.id) && u.get(d.id).op !== o.id, k: (d.total ? Math.min(100, (Math.abs(d.total.montant - vise) / vise) * 100) : 100) + (d.date ? Math.min(60, Math.abs(ecartJours(d.date, jour))) : 60) }))
     .sort((a, b) => a.pris - b.pris || a.k - b.k).slice(0, 40);
 }
 function listePieces(o) {
@@ -353,7 +363,8 @@ function fiche() {
   if (!o || !s) return $('#fiche').close();
   const d = M.docsParId.get(F.doc), dep = o.montant < 0 || estVersementEspeces(o), cle = cleLibelle(o.libelle), propose = d && s.doc === d.id && s.statut === 'verifier', autre = d && s.doc !== d.id;
   const echeance = d && echeanceDe(o, d), ecart = !(autre && F.joindre) && (propose || autre) && dep && !echeance && d.total && d.total.montant !== Math.abs(o.montant) && [d.total.montant, Math.abs(o.montant)];
-  const pourboire = ecart && modePaiement(o) === 'carte' && pourboireProbable(...ecart) ? ecart[1] - ecart[0] : 0;
+  const pourboire = ecart && modePaiement(o) === 'carte' && pourboireProbable(...ecart) && !achatEnLigne(o, d) ? ecart[1] - ecart[0] : 0;
+  const aussi = ecart && propose && !autre && o.montant < 0 && complement(o, d);
   const joint = d && s.doc === d.id && M.docsParId.get(s.ticket), seul = d && s.doc === d.id && s.ticketSeul;
   const ajout = autre && F.joindre, jointes = (s.jointes ?? []).map((id) => M.docsParId.get(id)), principale = M.docsParId.get(s.doc);
   const suite = F.serie ? F.serie.filter((id) => id !== o.id && M.statuts.get(id)?.statut === 'verifier').length : 0;
@@ -363,14 +374,15 @@ function fiche() {
     <dl><dt>Banque</dt><dd>${esc(o.libelle)}</dd><dt>Date à la banque</dt><dd>${dateFr(o.date)}</dd>${o.dateAchat && o.dateAchat !== o.date ? `<dt>Achat</dt><dd>${dateFr(o.dateAchat)}</dd>` : ''}<dt>Compte</dt><dd>${esc(nomCompte(o.compte))}</dd>
     ${d ? `<dt>Pièce</dt><dd>${esc(d.fournisseur || d.nom)}</dd><dt>Date lue</dt><dd>${d.date ? dateFr(d.date) : 'illisible'}</dd>${d.prelevement ? `<dt>À prélever</dt><dd>au plus tard le ${dateFr(d.prelevement)}</dd>` : ''}${echeance ? `<dt>Échéance</dt><dd class="fort-t">${euros(echeance.montant)}, prévue le ${dateFr(echeance.date)}</dd>` : `<dt>Total lu</dt><dd class="fort-t">${d.total ? euros(d.total.montant) : 'illisible'}</dd>`}${carteDuDoc(d)?.connue ? `<dt>Carte</dt><dd class="nb" style="text-align:left">${numeroCarte(carteDuDoc(d).carte)}</dd>` : ''}` : ''}</dl>
     ${joint ? `<p>Ticket de carte joint : <button type="button" class="lien" data-a="ouvrir" data-chemin="${esc(joint.chemin)}">${esc(joint.nom)}</button></p><div>${btn('Séparer : deux achats différents', 'pas-ensemble', { ticket: joint.id, facture: d.id })}</div>` : ''}
-    ${jointes.length ? `<div class="bloc" id="jointes"><p class="fort-t">${jointes.length > 1 ? 'Factures jointes' : 'Facture jointe'} à ce paiement</p>${jointes.map((j) => `<div class="ligne"><div class="libelle"><button type="button" class="lien" data-a="ouvrir" data-chemin="${esc(j.chemin)}">${esc(j.nom)}</button><br><span class="doux">${j.total ? euros(j.total.montant) : 'montant illisible'}</span></div>${btn('Détacher', 'detacher', { doc: j.id })}</div>`).join('')}<p class="doux">Le montant compté reste celui de la banque.</p></div>` : ''}
+    ${jointes.length ? `<div class="bloc" id="jointes"><p class="fort-t">${jointes.length > 1 ? 'Factures jointes' : 'Facture jointe'} à ce paiement</p>${jointes.map((j) => `<div class="ligne"><div class="libelle"><button type="button" class="lien" data-a="ouvrir" data-chemin="${esc(j.chemin)}">${esc(j.nom)}</button><br><span class="doux">${j.total ? euros(j.total.montant) : 'montant illisible'}</span></div>${btn('Détacher', 'detacher', { doc: j.id })}</div>`).join('')}<p class="doux">${resteAPayer(o) === 0 ? 'Ensemble, elles font le montant payé.' : 'Le montant compté reste celui de la banque.'}</p></div>` : ''}
     ${seul ? `<div class="bloc"><p class="fort-t">Ticket seul</p><p class="doux">C’est un ticket CB, pas la facture. Elle vous est réclamée dans « À faire ». Une fois scannée, elle viendra ici et le ticket restera joint.</p><div class="boutons">${btn('Le ticket suffit', 'nature', { doc: d.id, nature: 'suffit' })}${btn('C’est la facture', 'nature', { doc: d.id, nature: 'facture' })}</div></div>`
       : d && dep && !d.depot && s.doc === d.id && o.montant < 0 ? `<div>${btn(d.ticketSuffit ? 'Attendre quand même la facture' : 'C’est un ticket CB', 'nature', { doc: d.id, nature: 'ticket' })}</div>` : ''}
-    ${ecart ? `<div class="deux-montants"><div>Lu sur la pièce<b class="nb">${euros(ecart[0])}</b></div><div>Payé à la banque<b class="nb">${euros(ecart[1])}</b></div></div><p class="doux">Un pourboire ou une erreur au moment du scan peut l’expliquer. Le fichier n’est pas modifié.</p>` : ''}
+    ${ecart ? `<div class="deux-montants"><div>Lu sur la pièce<b class="nb">${euros(ecart[0])}</b></div><div>Payé à la banque<b class="nb">${euros(ecart[1])}</b></div></div><p class="doux">${aussi ? `Avec ${esc(aussi.fournisseur || aussi.nom)}, ${euros(aussi.total.montant)}, le ${dateFr(aussi.date)}, le compte est exact.` : pourboire ? 'Un pourboire ou une erreur au moment du scan peut l’expliquer. Le fichier n’est pas modifié.' : 'Une autre facture (assurance, livraison) ou une erreur de lecture peut l’expliquer. Le fichier n’est pas modifié.'}</p>` : ''}
     ${ajout ? `<p class="doux">Cette facture accompagnera celle de ${esc(principale?.fournisseur || principale?.nom || 'la dépense')}, sans s’ajouter au montant payé.</p><div class="boutons">${btn('Ajouter à ce paiement', 'joindre', {}, true)}${btn('Retour', 'retour')}</div>` : dep ? `<div class="boutons">
-      ${pourboire ? btn(`C’est un pourboire de ${euros(pourboire)}`, 'decider', { choix: 'piece', corriger: 1, pourboire }, true) : ''}
-      ${ecart ? btn(`Montant mal lu, retenir ${euros(ecart[1])}`, 'decider', { choix: 'piece', corriger: 1 }, !pourboire) : ''}
-      ${propose || autre ? btn(ecart ? 'C’est la bonne, garder les deux' : 'C’est la bonne', 'decider', { choix: 'piece' }, !ecart) : ''}
+      ${aussi ? btn(`Ajouter aussi celle de ${euros(aussi.total.montant)}`, 'joindre', { doc: aussi.id }, true) : ''}
+      ${pourboire ? btn(`C’est un pourboire de ${euros(pourboire)}`, 'decider', { choix: 'piece', corriger: 1, pourboire }, !aussi) : ''}
+      ${ecart ? btn(`Montant mal lu, retenir ${euros(ecart[1])}`, 'decider', { choix: 'piece', corriger: 1 }, !pourboire && !aussi && ecart[0] > ecart[1]) : ''}
+      ${propose || autre ? btn(ecart ? 'C’est la bonne, garder les deux montants' : 'C’est la bonne', 'decider', { choix: 'piece' }, !ecart) : ''}
       ${autre && principale && !principale.depot && !principale.ticketCarte && !principale.echeances?.length && o.montant < 0 ? btn('C’est la bonne, et joindre l’autre', 'decider', { choix: 'piece', joindre: s.doc }) : ''}
       ${d && !autre && s.statut !== 'aucun' ? btn('Ce n’est pas elle', 'decider', { choix: 'rejet' }) : ''}
       ${btn(d ? 'Choisir une autre pièce' : 'Choisir une pièce', 'choisir', {}, !d && s.statut === 'manquant')}
@@ -380,7 +392,7 @@ function fiche() {
       ${s.parVous || M.e.decisions[o.id]?.choix ? btn('Annuler ma réponse', 'decider', { choix: 'annuler' }) : ''}</div>
     ${F.choisir ? `<label class="champ">${F.joindre ? 'Chercher la facture à ajouter' : 'Chercher une pièce'}<input type="search" id="cherche-piece" value="${esc(F.cherche)}" placeholder="Fournisseur ou montant"></label><div class="choix-piece" id="pieces">${listePieces(o)}</div>` : ''}
     ${['manquant', 'verifier'].includes(s.statut) && !F.choisir ? `<div class="bloc"><p class="fort-t">Cette dépense n’a jamais de facture ?</p>${cle ? `<label class="case"><input type="checkbox" id="toujours"> Retenir pour tous les libellés avec « ${esc(cle)} »</label>` : ''}<div>${btn('Pas de facture attendue', 'decider', { choix: 'aucun' })}</div></div>` : ''}` : ''}
-    ${F.serie ? `<div class="boutons">${btn(suite ? `Passer à la suivante (${suite})` : 'Terminer', 'suivante')}</div>` : ''}
+    ${F.serie ? `<div class="boutons">${F.vues.length ? btn('Revenir à la précédente', 'precedente') : ''}${btn(suite ? `Passer à la suivante (${suite})` : 'Terminer', 'suivante')}</div>` : ''}
   </div><div class="apercu" id="apercu">${d ? '<p class="doux">Ouverture de la pièce…</p>' : `<p class="doux">${dep ? 'Aucune pièce rattachée.' : 'Aucune pièce attendue pour une recette.'}</p>`}</div></div>`;
   if (d) apercu(d);
 }
@@ -534,20 +546,22 @@ const actions = {
   },
   fiche: ({ op }) => ouvrirFiche(op),
   serie: ({ statut }) => { const l = suivies().filter((o) => M.statuts.get(o.id).statut === statut).sort((a, b) => a.montant - b.montant).map((o) => o.id); if (l.length) ouvrirFiche(l[0], l); },
-  suivante: () => { const n = F.serie?.find((id) => id !== F.op && M.statuts.get(id)?.statut === 'verifier'); if (n) { F.serie = F.serie.filter((id) => id !== F.op); allerFiche(n); } else $('#fiche').close(); },
+  suivante: () => { const n = F.serie?.find((id) => id !== F.op && M.statuts.get(id)?.statut === 'verifier'); if (n) { F.vues.push(F.op); F.serie = F.serie.filter((id) => id !== F.op); allerFiche(n); } else $('#fiche').close(); },
+  // La pièce quittée reste la prochaine de la série ; la précédente se rouvre même si elle a déjà sa réponse.
+  precedente: () => { const id = F.vues.pop(); if (!id) return; F.serie = [F.op, ...F.serie.filter((x) => x !== F.op)]; allerFiche(id); },
   fermer: () => $('#fiche').close(),
   choisir: ({ joindre }) => { F.choisir = true; F.joindre = !!joindre; fiche(); $('#cherche-piece')?.focus(); },
   'voir-piece': ({ doc }) => { F.doc = doc; F.choisir = false; fiche(); },
   retour: () => allerFiche(F.op),
-  async joindre() {
-    const o = M.e.operations.find((x) => x.id === F.op), d = M.docsParId.get(F.doc), s = M.statuts.get(o.id), p = M.docsParId.get(s.doc), paye = -o.montant;
+  async joindre({ doc }) {
+    const o = M.e.operations.find((x) => x.id === F.op), d = M.docsParId.get(doc ?? F.doc), s = M.statuts.get(o.id), p = M.docsParId.get(s.doc), paye = -o.montant;
     const piece = (x) => ({ type: 'decision', op: o.id, choix: 'piece', doc: x.id, libelle: o.libelle, fournisseur: x.fournisseur });
     const total = [d, ...piecesDe({ ...s, ticket: null }).map((id) => M.docsParId.get(id))].reduce((t, x) => t + (x?.total?.montant ?? NaN), 0);
     // La facture au montant payé passe devant, dans quelque ordre que vous les ajoutiez.
     if (p && !p.echeances?.length && d.total?.montant === paye && p.total?.montant !== paye && !M.e.decisions[o.id]?.pourboire) await noter(piece(d), { type: 'joindre', op: o.id, doc: p.id });
     else await noter({ type: 'joindre', op: o.id, doc: d.id }, ...(p && s.statut === 'verifier' && total === paye ? [piece(p)] : []));
     allerFiche(o.id);
-    dire('C’est noté : les factures sont ensemble pour ce paiement.');
+    dire(total === paye ? 'C’est noté : ensemble, les factures font le montant payé.' : 'C’est noté : les factures sont ensemble pour ce paiement.');
   },
   async detacher({ doc }) { await noter({ type: 'joindre', op: F.op, doc, actif: false }); allerFiche(F.op); },
   async decider({ choix, corriger, pourboire, joindre }) {

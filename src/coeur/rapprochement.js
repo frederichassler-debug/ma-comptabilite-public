@@ -149,7 +149,10 @@ function fournisseurReconnu({ mots, longs, appris }, { dossier, fournisseur, ent
 }
 /** Au restaurant, la carte est souvent débitée un peu plus que l'addition : jusqu'à 20 % de plus. */
 export const pourboireProbable = (total, du) => du > total && du - total <= total * 0.2;
-const montantsDifferents = (total, du, carte) => `La pièce dit ${euros(total)}, la banque ${euros(du)}.${carte && pourboireProbable(total, du) ? ` Pourboire probable de ${euros(du - total)}.` : ''}`;
+/** Achat en ligne : personne n'y laisse de pourboire. Le libellé de la banque le dit, ou la facture parle de livraison et de commande. */
+export const achatEnLigne = (op, doc) => /\bPAYMENTS?\b|PAYPAL|MARKETPLACE|\bINTERNET\b|\bWEB\b|\bWWW\b|\b(COM|FR)$/.test(normaliser(op.libelle))
+  || /ADRESSE DE (LIVRAISON|FACTURATION)|(NUMERO|DATE) DE (LA )?COMMANDE|FRAIS (DE PORT|DE LIVRAISON|D.?EXPEDITION)|EXPEDIE/.test(normaliser(doc.entete ?? ''));
+const montantsDifferents = (total, du, op, doc) => `La pièce dit ${euros(total)}, la banque ${euros(du)}.${op && pourboireProbable(total, du) && !achatEnLigne(op, doc) ? ` Pourboire probable de ${euros(du - total)}.` : ''}`;
 
 /** Un seul chiffre faux, oublié, ajouté, ou deux voisins inversés : 12,50 lu 72,50, 125,00 ou 21,50. */
 export function chiffreMalLu(a, b) {
@@ -226,7 +229,7 @@ function comparerPrets(depense, piece) {
   else if (exact && doc.total.sur && carte && bonne) statut = 'justifie';
   else if (present && memeFournisseur) { statut = 'verifier'; raison = !doc.date ? 'La date de la pièce est illisible.' : !bonne ? 'Les dates sont éloignées.' : 'Le total de la pièce est incertain.'; }
   else if (present && bonne && (exact || du >= 1000)) { statut = 'verifier'; raison = 'Le fournisseur n’est pas reconnu.'; }
-  else if (memeFournisseur && bonne && proche) { statut = 'verifier'; raison = montantsDifferents(total, du, carte); }
+  else if (memeFournisseur && bonne && proche) { statut = 'verifier'; raison = montantsDifferents(total, du, carte && depense.op, doc); }
   if (!statut) return null;
   const score = (statut === 'justifie' ? 1000 : 0) + (exact ? 300 : present ? 200 : 0) + (memeFournisseur ? 150 : 0) + (bonne ? 100 : 0) - gap;
   return { statut, raison, score, exact };
@@ -323,7 +326,7 @@ export function rapprocher(operations, docs, { decisions = {}, regles = REGLES_D
   for (const s of res.values()) if (s.doc && parId.get(s.doc)?.ticketCarte && !parId.get(s.doc).ticketSuffit) s.ticketSeul = true;
   const seules = reste.filter((op) => !res.has(op.id)).map((op) => preparerOperation(op, alias));
   for (const { d, doc } of montantsMalLus(seules, pieces.filter((p) => !pris.has(p.doc.id)), (op, doc) => (decisions[op.id]?.rejets ?? []).includes(doc.id))) {
-    res.set(d.op.id, { statut: 'verifier', doc: doc.id, raison: montantsDifferents(doc.total.montant, d.du, true), malLu: true });
+    res.set(d.op.id, { statut: 'verifier', doc: doc.id, raison: montantsDifferents(doc.total.montant, d.du, d.op, doc), malLu: true });
   }
   for (const op of reste) if (!res.has(op.id)) res.set(op.id, { statut: 'manquant' });
   for (const [op, docs] of ajoutees) res.get(op).jointes = docs;
