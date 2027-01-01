@@ -1,10 +1,11 @@
 // Chef d'orchestre : parcourt les dossiers, lit ce qui est nouveau, tient le journal et recalcule les statuts.
 import { api } from './api.js';
-import { ouvrirPdf, pagesDeTexte, texteDesPages, lireScan } from './pdf.js';
+import { ouvrirPdf, pagesDeTexte, texteDesPages, lireScan, lireZonesCarte } from './pdf.js';
 import { ajouterJours, empreinte, normaliser } from './coeur/texte.js';
 import { decoder, lireCsv, lireOfx, lirePdf, anonymiser, carteDifferee } from './coeur/releves.js';
 import { analyserFacture, estTicketDeCarte, fournisseurDe, selonNomClasse } from './coeur/factures.js';
 import { ticketsAControler, fournisseursDesOperations } from './coeur/rapprochement.js';
+import { cartesVues, carteDe, lireCarte, peutPorterCarte, ticketsEnDouble } from './coeur/cartes.js';
 import { appliquer, calculer, compteDuNumero, idReleve, releveConnu, rejouer, trier } from './coeur/journal.js';
 
 import { lire2035 } from './coeur/fiscal.js';
@@ -17,7 +18,7 @@ import { fournisseursRetenus } from './coeur/fournisseurs.js';
 const VERSION_LECTURE = 2, LECTURE_RELEVES = 2; // à augmenter quand la lecture change, pour tout relire
 
 export const M = {
-  e: null, evenements: [], statuts: new Map(), fournisseurs: new Map(), docs: [], docsParId: new Map(), racine: null,
+  e: null, evenements: [], statuts: new Map(), cartes: [], aControler: [], doublons: new Map(), fournisseurs: new Map(), docs: [], docsParId: new Map(), racine: null,
   releves: [], // fichiers de relevés lus : { relatif, chemin, resultats, erreur }
   avancement: null, erreurs: [], maj: null,
   fichiersPro: [], dossiers: {}, // dossiers de Factures › Pro, par année
@@ -116,6 +117,10 @@ function recalculer() {
   M.docsParId = new Map(M.docs.map((d) => [d.id, d]));
   M.statuts = calculer(M.e, M.docs);
   retenus = null;
+  M.cartes = cartesVues({ docs: M.docs, statuts: M.statuts, operations: M.e.operations, reponses: M.e.cartes });
+  const seuls = ticketsAControler(M.docs, M.statuts, M.e.operations);
+  M.doublons = ticketsEnDouble(seuls, M.docs, M.statuts);
+  M.aControler = seuls.filter((d) => !M.doublons.has(d.id));
   M.fournisseurs = fournisseursDesOperations(M.e.operations, M.statuts, M.docs, M.e.alias);
   prevenir();
 }
@@ -248,10 +253,10 @@ export async function aideReleve(f) {
 // ---------- Factures ----------
 
 // Lue avant que le programme connaisse les échéanciers. Les scans, longs à lire, ne sont pas repris.
-const aRelire = (lu) => !lu.scan && !lu.echeances;
+const aRelire = (lu) => !lu.scan && (!lu.echeances || lu.carte === undefined);
 
 async function lireFactures(fichiers) {
-  const docs = new Map(), scans = [];
+  const docs = new Map(), scans = [], cartes = [];
   // Un fichier renommé, déplacé ou copié garde son contenu : inutile de le relire.
   const dejaLus = new Map(Object.values(cache.fichiers).filter((x) => x.id && !x.resultats && !(x.scan && !x.scanLu) && !aRelire(x)).map((x) => [x.id, x]));
   const garder = (f, lu) => {
@@ -280,6 +285,7 @@ async function lireFactures(fichiers) {
     }
     garder(f, lu);
     if (lu.scan && !lu.scanLu) scans.push([f, cle]);
+    if (!lu.carte && !lu.carteCherchee && peutPorterCarte({ noms: [f.relatif], entete: lu.entete })) cartes.push([f, cle]);
   }
   publier();
   await enregistrerCache();
@@ -296,6 +302,25 @@ async function lireFactures(fichiers) {
       } finally { pdf.destroy(); }
     } catch (err) { M.erreurs.push(`Scan illisible : ${f.relatif}`); console.error(err); }
     publier(i === scans.length - 1);
+    if (i % 10 === 9) await enregistrerCache();
+  }
+  // Numéros de carte des tickets scannés, un seul passage par fichier. Le reste de leur lecture ne change pas.
+  for (const [i, [f, cle]] of cartes.entries()) {
+    const lu = cache.fichiers[cle];
+    if (!lu || lu.carte || lu.carteCherchee) continue;
+    avancer({ texte: 'Lecture des numéros de carte', fait: i, total: cartes.length });
+    await attendreCalme();
+    try {
+      const pdf = await ouvrirPdf(await api.lire(f.chemin));
+      try {
+        const { carte, faibles } = lireCarte(await lireZonesCarte(pdf));
+        Object.assign(lu, { carte, cartesFaibles: faibles, carteCherchee: true }); cacheChange = true;
+        // Le même contenu, sous un autre nom, n'est pas relu.
+        const d = docs.get(lu.id);
+        if (d) Object.assign(d, { carte, cartesFaibles: faibles });
+      } finally { pdf.destroy(); }
+    } catch (err) { lu.carteCherchee = true; console.error(err); }
+    publier(i === cartes.length - 1);
     if (i % 10 === 9) await enregistrerCache();
   }
 }
@@ -315,6 +340,12 @@ export async function chargerDossiers(annee) {
   M.dossiers[annee] = out.map((d) => d.relatif);
 }
 
+/** Carte qui a payé cette pièce : { carte, a, parVous }, ou null. */
+export function carteDuDoc(doc) {
+  const carte = doc && carteDe(doc, new Set(M.cartes.filter((x) => x.connue).map((x) => x.carte)));
+  return (carte && M.cartes.find((x) => x.carte === carte)) || null;
+}
+
 let retenus = null;
 /** Nom de fournisseur que vous avez déjà écrit pour le même magasin, ou ''. Calculé seulement quand un écran le demande. */
 export const fournisseurRetenu = (doc) => (retenus ??= fournisseursRetenus(M.docs, M.e.corrections))(doc);
@@ -326,8 +357,9 @@ export function propositions(annee) {
   // Un scan pas encore lu attend son tour.
   // Classée sur un autre ordinateur, mais iCloud n'a pas encore apporté le nouveau nom ici : on attend.
   const faites = new Set(M.e.classements.flatMap((c) => c.actions).filter((a) => a.etat !== 'annule').map((a) => a.id));
-  const docs = M.docs.filter((d) => !faites.has(d.id) && !M.e.laissees[d.id] && !(d.scan && !d.scanLu));
-  const liste = proposerClassement({ docs, annee, confirmes, dossiers: M.dossiers[annee], fichiers: M.fichiersPro, corrections: M.e.corrections, sansPaiement: new Set(ticketsAControler(M.docs, M.statuts, M.e.operations).map((d) => d.id)), malLus: new Map([...M.statuts].filter(([, s]) => s.malLu).map(([op, s]) => [s.doc, montant.get(op)])) });
+  // Un ticket scanné deux fois n'est rangé qu'une fois : le second exemplaire reste où il est.
+  const docs = M.docs.filter((d) => !faites.has(d.id) && !M.doublons.has(d.id) && !M.e.laissees[d.id] && !(d.scan && !d.scanLu));
+  const liste = proposerClassement({ docs, annee, confirmes, dossiers: M.dossiers[annee], fichiers: M.fichiersPro, corrections: M.e.corrections, sansPaiement: new Set(M.aControler.map((d) => d.id)), malLus: new Map([...M.statuts].filter(([, s]) => s.malLu).map(([op, s]) => [s.doc, montant.get(op)])) });
   // Tant que vous n'avez pas dit si un ticket et une facture vont ensemble, ni l'un ni l'autre ne bouge.
   const paires = pairesPossibles({ docs: M.docs, statuts: M.statuts, propositions: liste, refus: M.e.refus });
   for (const p of paires) for (const d of [p.ticket, p.facture]) { const x = liste.find((y) => y.id === d.id); if (x) Object.assign(x, { sur: false, doute: 'À relier ou à séparer' }); }

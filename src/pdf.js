@@ -59,6 +59,51 @@ async function lecteurScan() {
   return lecteur;
 }
 
+/**
+ * Cherche le numéro de carte d'un ticket scanné. Les « #### » et « **** » se perdent dans une lecture ordinaire : chaque
+ * moitié du papier est relue à deux grossissements, une fois librement et une fois en n'acceptant que des chiffres et des masques.
+ */
+export async function lireZonesCarte(pdf) {
+  const l = await lecteurScan(), textes = [];
+  try {
+    for (let n = 1; n <= Math.min(pdf.numPages, 3); n++) {
+      for (const points of [1100, 1800]) for (const zone of await moities(pdf, n, points)) {
+        for (const tessedit_char_whitelist of ['', '0123456789#*Xx ']) {
+          await l.setParameters({ tessedit_pageseg_mode: '6', tessedit_char_whitelist });
+          textes.push((await l.recognize(zone)).data.text);
+        }
+        zone.width = 0;
+      }
+    }
+    // 6 est aussi le réglage d'origine : la lecture des autres scans reste la même.
+  } finally { await l.setParameters({ tessedit_char_whitelist: '' }); }
+  return textes.join('\n');
+}
+
+/** La partie imprimée de la page, coupée en deux si elle est large : le ticket de carte est souvent posé à côté de la facture. */
+async function moities(pdf, n, points) {
+  const petite = await dessiner(pdf, n, 800), { width: w, height: h } = petite, p = petite.getContext('2d').getImageData(0, 0, w, h).data;
+  // Le bandeau ajouté par l'application de scan, en haut, ne compte pas.
+  const cols = new Uint32Array(w), ligs = new Uint32Array(h);
+  for (let y = Math.round(h * 0.07); y < h; y++) for (let x = 0; x < w; x++) if (p[(y * w + x) * 4 + 1] < 130) { cols[x]++; ligs[y]++; }
+  const bornes = (t) => [t.findIndex((v) => v > 2), t.findLastIndex((v) => v > 2)];
+  const [x1, x2] = bornes(cols), [y1, y2] = bornes(ligs);
+  if (x1 < 0 || y1 < 0) return [];
+  const milieu = (x1 + x2) / 2, zones = x2 - x1 > w * 0.4 ? [[x1, milieu], [milieu, x2]] : [[x1, x2]], marge = 8, out = [];
+  // Chaque zone est dessinée directement à cette taille pour rester nette.
+  const largeur = w * points / (zones[0][1] - zones[0][0] + 2 * marge), grande = await dessiner(pdf, n, Math.min(largeur, 5000), 12), k = grande.width / w;
+  for (const [a, b] of zones) {
+    const c = document.createElement('canvas');
+    c.width = Math.round((b - a + 2 * marge) * k); c.height = Math.round((y2 - y1 + 2 * marge) * k);
+    const g = c.getContext('2d');
+    g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+    g.drawImage(grande, -(a - marge) * k, -(y1 - marge) * k);
+    out.push(c);
+  }
+  petite.width = grande.width = 0;
+  return out;
+}
+
 /** Lit un document scanné (3 premières pages), sans rien envoyer sur Internet. */
 export async function lireScan(pdf) {
   const l = await lecteurScan(), textes = [];
