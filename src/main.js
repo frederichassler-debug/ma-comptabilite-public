@@ -408,7 +408,7 @@ const impots = creerImpots({ M, nomCompte, noter, rendre: () => rendre(), dire: 
 
 // ---------- Mails ----------
 
-const courrier = creerMails({
+const courrier = creerMails({ aujourdhui,
   M, mails, api, noter, rendre: () => rendre(), dire: (t) => dire(t), esc, btn, option: (v, t, choisi) => option(v, t, choisi), pluriel,
   aller: () => { V.onglet = 'pro'; V.rubrique = 'mails'; rendre(); scrollTo(0, 0); },
   chemin: (relatif) => { const s = M.racine.factures.includes('\\') ? '\\' : '/'; return [M.racine.factures, ...relatif.split('/')].join(s); },

@@ -17,6 +17,7 @@ async function facture(nom, num, date, ttc) {
 const piece = (nom, contenu) => ({ nom, contenu });
 const gaz = await facture('Gaz du Port', 5, '12/01/2026', '64,10');
 const fevrier = await facture('Gaz du Port', 6, '01/02/2026', '58,30');
+const ancienne = await facture('Gaz du Port', 4, '04/01/2026', '61,20');
 const mails = [
   { cle: 'm1', de: 'factures@gazduport.test', sujet: 'Votre facture de janvier', date: '2026-01-13', pieces: [piece('3f2a1b4c-0000-4000-8000-123456789abc.pdf', gaz)] },
   { cle: 'm2', de: 'factures@gazduport.test', sujet: 'Rappel : votre facture de janvier', date: '2026-01-20', pieces: [piece('facture.pdf', gaz)] },
@@ -25,6 +26,7 @@ const mails = [
   { cle: 'm4', de: 'recus@musique.test', sujet: 'Votre reçu', date: '2026-01-22', texte: 'Merci de votre achat.\n\nAbonnement\u00a0: 7,30 €\nTotal : 7,30 €\n🎵' },
   { cle: 'm5', de: 'client@telephone.test', sujet: 'Votre facture est disponible', date: '2026-01-25' },
   { cle: 'm6', de: 'compta@jardin.test', sujet: 'Facture entretien', date: '2026-01-28', pieces: [piece('Receipt-3.pdf', await facture('Jardin Vert paiement', 3, '28/01/2026', '75,00')), piece('Invoice-3.pdf', await facture('Jardin Vert', 3, '28/01/2026', '75,00'))] },
+  { cle: 'm10', de: 'factures@gazduport.test', sujet: 'Votre facture de décembre', date: '2026-01-05', rate: 'site en maintenance' },
   { cle: 'm9', de: 'factures@papeterie.test', sujet: 'Bienvenue chez nous', date: '2026-01-27' },
   { cle: 'm7', de: 'pub@boutique.test', sujet: 'Facture offerte !', date: '2026-01-29' },
   { cle: 'm8', de: 'factures@gazduport.test', sujet: 'Votre facture de février', date: '2026-02-02', rate: 'lien en panne' },
@@ -83,7 +85,8 @@ ok(r.m3?.issue === 'doublon' && pdfs('Papeterie').length === 1, 'facture déjà 
 ok(r.m4?.issue === 'range' && pdfs('Musique').length === 1, 'mail transformé en PDF');
 ok(r.m5?.issue === 'attente', 'facture à télécharger soi-même');
 ok(r.m9?.issue === 'autre', 'mail d’un fournisseur connu, sans facture : aucun rappel');
-ok(!r.m8, 'lien en panne : sera réessayé');
+ok(r.m10?.issue === 'attente' && await ligne('réessaie tout seul').count() === 1, 'vieux lien en panne : rappel, et nouvel essai annoncé');
+ok(!r.m8 && await page.locator('#vue .bloc', { hasText: 'Site du fournisseur en panne' }).locator('.ligne').count() === 1, 'lien en panne : dit à l’écran, sera réessayé');
 const docs = await page.evaluate(() => window.__M.docs.filter((d) => /Gaz du Port|Musique/.test(d.chemin)).map((d) => [d.fournisseur, d.date, d.total?.montant]));
 ok(docs.some((d) => d[2] === 6410) && docs.some((d) => d[2] === 730), `pièces lues comme les autres factures ${JSON.stringify(docs)}`);
 ok(await ligne('compta@jardin.test').count() === 1 && await ligne('pub@boutique.test').count() === 1, 'expéditeurs inconnus proposés');
@@ -105,6 +108,15 @@ const avant = await page.evaluate(() => window.__M.evenements.length);
 await chercher();
 ok(await page.evaluate(() => window.__M.evenements.length) === avant && pdfs('Gaz du Port').length === 2, 'une lecture de plus ne change rien');
 
+// Le site du lien remarche, trois heures puis sept heures plus tard, sans aucun clic sur la ligne.
+const nb = await page.evaluate(() => window.__M.evenements.length), retabli = [...JSON.parse(fs.readFileSync('exemple/mails.json', 'utf8'))].map((m) => (m.cle === 'm10' ? { ...m, rate: null, pieces: [piece('facture.pdf', ancienne)] } : m));
+fs.writeFileSync('exemple/mails.json', JSON.stringify(retabli));
+mails[mails.findIndex((m) => m.cle === 'm10')] = retabli.find((m) => m.cle === 'm10');
+await page.clock.setFixedTime(new Date('2026-02-03T12:00:00')); await page.click('[data-a=actualiser]'); await page.waitForTimeout(500); await calme();
+ok(await page.evaluate(() => window.__M.evenements.length) === nb, 'lien en panne : pas réessayé sans cesse');
+await page.clock.setFixedTime(new Date('2026-02-03T16:00:00')); await page.click('[data-a=actualiser]'); await page.waitForTimeout(500); await calme();
+ok((await recus()).m10.issue === 'range' && pdfs('Gaz du Port').length === 3, 'lien rétabli : facture rangée toute seule');
+
 await page.click('[data-o=accueil], [data-onglet=accueil]');
 ok(await page.locator('.afaire', { hasText: 'Télécharger 1 facture' }).count() === 1, 'rappel dans À faire');
 await photo('5-accueil');
@@ -117,30 +129,42 @@ const tout = fs.readdirSync('exemple/donnees', { recursive: true }).map((f) => `
 ok(!tout.includes('motsecretinvente'), 'le mot de passe n’est écrit dans aucun fichier');
 
 // Deux ordinateurs sur la même boîte. L'autre est joué par « exemple/partage.jsonl ».
-const autre = (n, x) => JSON.stringify({ id: `autre-${n}`, t: `2026-02-03T09:0${n}:00.000Z`, ...x }) + '\n';
+const autre = (n, x) => JSON.stringify({ id: `autre-${n}`, t: `2026-02-03T17:0${n}:00.000Z`, ...x }) + '\n';
 const pris = (n, mail, date) => autre(n, { type: 'mail-recu', mail, valeurs: { regle: 'gazduport.test|facture', fournisseur: 'Gaz du Port', date, sujet: 'Votre facture', issue: 'range', doc: `doc-${mail}`, vers: `Pro/2026/Gaz du Port/${mail}.pdf` } });
 const heure = (h) => page.clock.setFixedTime(new Date(`2026-02-03T${h}:00`));
 const passer = async () => { await page.click('[data-a=actualiser]'); await page.waitForTimeout(500); await calme(); };
 const arrives = async (...l) => fs.writeFileSync('exemple/mails.json', JSON.stringify([...mails, ...await Promise.all(l.map(async ([cle, date, prix]) => ({ cle, de: 'factures@gazduport.test', sujet: `Votre facture ${cle}`, date, pieces: [piece(`${cle}.pdf`, await facture('Gaz du Port', cle, date.split('-').reverse().join('/'), prix))] })))]));
 fs.writeFileSync('exemple/partage.jsonl', autre(1, { type: 'reglage', valeurs: { releveur: 'autre-ordinateur' } }));
 await arrives(['hier', '2026-02-02', '11,10'], ['jour', '2026-02-03', '12,20'], ['double', '2026-02-02', '13,30']);
-await heure('10:00'); await passer();
+await heure('17:00'); await passer();
 r = await recus();
 ok(!r.hier && !r.jour && !r.double && /3 nouveaux mails/.test(await page.textContent('#vue')), 'nouveaux mails : d’abord laisser répondre l’autre ordinateur');
 await photo('6-attente');
 fs.appendFileSync('exemple/partage.jsonl', pris(2, 'double', '2026-02-02'));
-await heure('10:06'); await passer();
+await heure('17:06'); await passer();
 r = await recus();
 ok(r.hier?.issue === 'range' && !r.jour, 'autre ordinateur éteint : la facture d’hier est prise au bout de cinq minutes');
 ok(r.double?.doc === 'doc-double' && !pdfs('Gaz du Port').some((f) => f.includes('double')), 'facture déjà prise par l’autre : pas reprise');
 ok(await page.evaluate(() => window.__M.e.reglages.releveur === localStorage.getItem('ordinateur')), 'cet ordinateur passe maintenant en premier');
-await heure('10:12'); await passer();
-ok((await recus()).jour?.issue === 'range' && pdfs('Gaz du Port').length === 4, 'facture du jour prise à la lecture suivante');
+await heure('17:12'); await passer();
+ok((await recus()).jour?.issue === 'range' && pdfs('Gaz du Port').length === 5, 'facture du jour prise à la lecture suivante');
 await arrives(['clic', '2026-02-03', '14,40']);
 await chercher();
 ok((await recus()).clic?.issue === 'range', '« Chercher maintenant » n’attend pas');
+
+// Boîte muette : rien le premier jour, une alerte au bout de trois jours, effacée dès que la boîte répond.
+const alerte = async () => { await page.click('[data-o=accueil], [data-onglet=accueil]'); const n = await page.locator('.afaire', { hasText: 'Vérifier Gmail' }).count(); await page.click('[data-o=pro], [data-onglet=pro]'); await page.click('[data-r=mails]'); return n; };
+fs.writeFileSync('exemple/boite-en-panne', '');
+await chercher();
+ok(await alerte() === 0, 'boîte muette : pas d’alerte tout de suite');
+await page.clock.setFixedTime(new Date('2026-02-06T18:00:00')); await chercher();
+ok(await alerte() === 1, 'boîte muette depuis trois jours : alerte dans À faire');
+fs.unlinkSync('exemple/boite-en-panne');
+await chercher();
+ok(await alerte() === 0, 'boîte revenue : l’alerte disparaît');
+for (let i = erreurs.length; i--;) if (/ne répond pas|500/.test(erreurs[i])) erreurs.splice(i, 1); // panne voulue
 await page.click('[data-a=mail-retirer]');
 await page.waitForFunction(() => localStorage.getItem('boites-mail') === '[]');
-ok(pdfs('Gaz du Port').length === 5, 'boîte retirée : les factures restent');
+ok(pdfs('Gaz du Port').length === 6, 'boîte retirée : les factures restent');
 ok(!erreurs.length, `aucune erreur ni appel extérieur ${erreurs.join(' | ')}`);
 await nav.close();

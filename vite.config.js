@@ -67,6 +67,7 @@ function serveurEssai() {
     mail_connecter: ({ mot }) => { if (mot === 'faux') throw new Error('REFUS'); return null; },
     mail_oublier: () => null,
     mail_relever: ({ regles, connus }) => {
+      if (fs.existsSync('exemple/boite-en-panne')) throw new Error('La boîte ne répond pas.');
       const r = { courriers: [], inconnus: [], reste: false };
       for (const m of JSON.parse(lireSi('exemple/mails.json', '[]'))) {
         if (connus.includes(m.cle)) continue;

@@ -1,10 +1,10 @@
 // Pro › Mails : connexion aux boîtes, factures récupérées, factures à télécharger soi-même et règles.
-import { dateFr, dateCourte } from './coeur/texte.js';
+import { ajouterJours, dateFr, dateCourte } from './coeur/texte.js';
 import { MODES_MAIL, aTelecharger, cleRegle, expediteursInconnus, regleMail } from './coeur/mails.js';
 
 export const BOITES = { gmail: 'Gmail', orange: 'Orange ou Wanadoo' };
 
-export function creerMails({ M, mails, api, noter, rendre, dire, aller, esc, btn, option, pluriel, chemin }) {
+export function creerMails({ M, mails, api, noter, rendre, dire, aller, esc, btn, option, pluriel, chemin, aujourdhui }) {
   const S = { ajout: null, adresses: {}, occupe: '', regle: null };
   const m = () => M.e.mail, attente = () => aTelecharger(m(), M.docs);
   const siteDe = (r) => m().regles[r.regle]?.site;
@@ -35,7 +35,12 @@ export function creerMails({ M, mails, api, noter, rendre, dire, aller, esc, btn
 
   function telecharger() {
     const l = attente();
-    return l.length ? `<section class="bloc"><h2>À télécharger vous-même : ${l.length}</h2><p class="doux">Le mail ne contient pas la facture. Rangez-la dans votre dossier Factures : la ligne disparaîtra toute seule.</p><div>${l.map((r) => `<div class="ligne"><div class="libelle"><b>${esc(r.fournisseur)}</b>, mail du ${dateFr(r.date)}<br><span class="doux">${esc(r.sujet)}</span></div><div class="boutons">${siteDe(r) ? btn('Ouvrir le site', 'mail-site', { regle: r.regle }, true) : ''}${btn('C’est fait', 'mail-fait', { mail: r.cle })}</div></div>`).join('')}</div></section>` : '';
+    return l.length ? `<section class="bloc"><h2>À télécharger vous-même : ${l.length}</h2><p class="doux">Le mail ne contient pas la facture. Rangez-la dans votre dossier Factures : la ligne disparaîtra toute seule.</p><div>${l.map((r) => `<div class="ligne"><div class="libelle"><b>${esc(r.fournisseur)}</b>, mail du ${dateFr(r.date)}<br><span class="doux">${esc(r.sujet)}${m().regles[r.regle]?.lien && r.date > ajouterJours(aujourdhui(), -60) ? '<br>Le lien du mail n’a pas donné la facture. Le programme réessaie tout seul.' : ''}</span></div><div class="boutons">${siteDe(r) ? btn('Ouvrir le site', 'mail-site', { regle: r.regle }, true) : ''}${btn('C’est fait', 'mail-fait', { mail: r.cle })}</div></div>`).join('')}</div></section>` : '';
+  }
+
+  function enPanne() {
+    const l = Object.entries(M.mails.liens).filter(([cle]) => !m().recus[cle]).map(([, r]) => r);
+    return l.length ? `<section class="bloc"><h2>Site du fournisseur en panne</h2><p class="doux">Le lien du mail ne répond pas. Le programme réessaie tout seul plusieurs fois par jour, et vous prévient dans « À faire » au bout d’une semaine.</p><div>${l.map((r) => `<div class="ligne"><div class="libelle"><b>${esc(r.fournisseur)}</b>, mail du ${dateFr(r.date)}<br><span class="doux">${esc(r.sujet)}</span></div></div>`).join('')}</div></section>` : '';
   }
 
   function inconnus() {
@@ -55,7 +60,7 @@ export function creerMails({ M, mails, api, noter, rendre, dire, aller, esc, btn
   function vue() {
     const pret = mails.boites().length, n = M.mails.attente;
     return `${pret ? `<div class="boutons" style="margin-bottom:16px;align-items:center">${btn(M.mails.enCours ? 'Lecture en cours…' : 'Chercher maintenant', 'mail-relever', {}, true)}${btn('Chercher depuis le début du suivi', 'mail-relever', { tout: 1 })}<span class="doux">${M.mails.le ? `Dernière lecture à ${M.mails.le.getHours()} h ${String(M.mails.le.getMinutes()).padStart(2, '0')}. ` : ''}Le programme regarde seul quand il est ouvert.</span></div>${n ? `<p>${pluriel(n, 'nouveau mail', 'nouveaux mails')} : le programme vérifie d’abord qu’un autre ordinateur ne s’en est pas déjà occupé. Cela prend quelques minutes. « Chercher maintenant » n’attend pas.</p>` : ''}` : ''}
-    <div class="colonnes"><div class="large">${telecharger()}${recuperees()}${inconnus()}</div><div class="etroite">${connexion()}${regles()}</div></div>`;
+    <div class="colonnes"><div class="large">${telecharger()}${enPanne()}${recuperees()}${inconnus()}</div><div class="etroite">${connexion()}${regles()}</div></div>`;
   }
 
   const actions = {
@@ -114,6 +119,10 @@ export function creerMails({ M, mails, api, noter, rendre, dire, aller, esc, btn
     aFaire() {
       const l = [], a = attente(), refus = Object.entries(M.mails.erreurs).filter(([, e]) => /mot de passe/.test(e));
       for (const [b] of refus) l.push([`Reconnecter ${BOITES[b]}`, 'La boîte refuse le mot de passe enregistré. Les nouvelles factures n’arrivent plus.', [btn('Ouvrir les réglages des mails', 'mails', {}, true)]]);
+      for (const b of mails.boites()) {
+        const jours = Math.floor((Date.now() - (b.panne ?? Date.now())) / 86400000);
+        if (jours >= 3 && M.mails.erreurs[b.boite] && !refus.some(([x]) => x === b.boite)) l.push([`Vérifier ${BOITES[b.boite]}`, `La boîte ne répond plus depuis ${jours} jours. Le programme réessaie tout seul, mais les nouvelles factures n’arrivent plus.`, [btn('Voir le problème', 'mails', {}, true)]]);
+      }
       if (a.length) l.push([`Télécharger ${pluriel(a.length, 'facture')}`, `Annoncée${a.length > 1 ? 's' : ''} par mail, sans le PDF. ${a.slice(-3).map((r) => `${r.fournisseur}, mail du ${dateCourte(r.date)}`).join('. ')}${a.length > 3 ? `. Et ${a.length - 3} de plus.` : '.'}`, [...(a.length === 1 && siteDe(a[0]) ? [btn('Ouvrir le site', 'mail-site', { regle: a[0].regle }, true)] : []), btn('Voir la liste', 'mails', {}, a.length > 1 || !siteDe(a[0]))]]);
       return l;
     },

@@ -19,7 +19,7 @@ export const M = {
   releves: [], // fichiers de relevés lus : { relatif, chemin, resultats, erreur }
   avancement: null, erreurs: [], maj: null,
   fichiersPro: [], dossiers: {}, // dossiers de Factures › Pro, par année
-  mails: { enCours: false, le: null, erreurs: {}, inconnus: [], vus: {}, attente: 0 }, // dernière lecture des boîtes mail, sur cet ordinateur
+  mails: { enCours: false, le: null, erreurs: {}, inconnus: [], vus: {}, essais: {}, liens: {}, attente: 0 }, // dernière lecture des boîtes mail, sur cet ordinateur
   partage: null, // { dossier, autres, attente, desaccords, le, erreur }, ou null hors d'iCloud Drive
 };
 const abonnes = new Set();
@@ -443,6 +443,8 @@ const octetsDe = (b64) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
 const enBase64 = (o) => { let s = ''; for (let i = 0; i < o.length; i += 8192) s += String.fromCharCode(...o.subarray(i, i + 8192)); return btoa(s); };
 const lireBoites = () => { try { return JSON.parse(localStorage.getItem('boites-mail')) ?? []; } catch { return []; } };
 const garderBoites = (l) => localStorage.setItem('boites-mail', JSON.stringify(l));
+/** Retient depuis quand une boîte ne répond plus sur cet ordinateur, même après une fermeture du programme. */
+const noterPanne = (boite, panne) => garderBoites(lireBoites().map((b) => (b.boite === boite ? { ...b, panne: panne ? b.panne ?? Date.now() : undefined } : b)));
 
 /** Chaque ordinateur où une boîte est connectée la relève. « releveur » : le dernier à avoir rangé une facture, qui passe en premier. Seules les adresses sont gardées ici ; les mots de passe sont dans le trousseau. */
 export const mails = {
@@ -491,6 +493,11 @@ async function relever({ force = false, tout = false } = {}) {
     const seul = force || !M.partage?.autres, habituel = mails.releveIci(), vus = M.mails.vus;
     const jours = tout ? M.e.reglages.debutSuivi : ajouterJours(aujourdhui(), -60);
     const depuis = jours < M.e.reglages.debutSuivi ? M.e.reglages.debutSuivi : jours, connus = new Set(Object.keys(M.e.mail.recus));
+    // Un lien qui ne répondait pas est réessayé toutes les six heures, tant que la facture manque.
+    const patiente = (cle) => !force && Date.now() - (M.mails.essais[cle] ?? 0) < 360 * MINUTE;
+    const liens = new Set(aTelecharger(M.e.mail, M.docs).filter((r) => M.e.mail.regles[r.regle]?.lien && !patiente(r.cle)).map((r) => r.cle));
+    for (const cle of liens) connus.delete(cle);
+    for (const cle of Object.keys(M.mails.liens)) if (M.e.mail.recus[cle]) delete M.mails.liens[cle]; else if (patiente(cle)) connus.add(cle);
     for (const { boite, adresse } of boites) {
       try {
         let rates = 0;
@@ -502,14 +509,16 @@ async function relever({ force = false, tout = false } = {}) {
           // Un mail qui pose problème n'arrête pas les autres : il sera repris à la prochaine lecture.
           for (const c of r.courriers) {
             connus.add(c.cle);
-            if (M.e.mail.recus[c.cle]) continue;
+            if (M.e.mail.recus[c.cle] && !liens.has(c.cle)) continue;
             vus[c.cle] ??= Date.now();
             if (!peutPrendre({ seul, habituel, date: c.date, vu: vus[c.cle], maintenant: Date.now(), jour: aujourdhui() })) { attente++; continue; }
+            M.mails.essais[c.cle] = Date.now();
             try { ranges += await recevoir(c); } catch (err) { rates++; console.error(err); }
           }
         }
+        noterPanne(boite, false);
         if (rates) M.mails.erreurs[boite] = `${rates} mail${rates > 1 ? 's n’ont' : ' n’a'} pas pu être rangé${rates > 1 ? 's' : ''}. Le programme réessaiera.`; else delete M.mails.erreurs[boite];
-      } catch (err) { M.mails.erreurs[boite] = mails.expliquer(err); console.error(err); }
+      } catch (err) { M.mails.erreurs[boite] = mails.expliquer(err); noterPanne(boite, true); console.error(err); }
     }
     const cles = new Set();
     M.mails.inconnus = inconnus.filter((x) => { const k = `${x.de}|${x.date}|${x.sujet}`; return !cles.has(k) && cles.add(k); });
@@ -523,12 +532,14 @@ async function relever({ force = false, tout = false } = {}) {
 /** Traite un mail reconnu. Le fichier d'abord, le journal ensuite : une coupure entre les deux ne fait rien perdre. */
 async function recevoir(c) {
   const regle = M.e.mail.regles[c.regle], base = { regle: c.regle, fournisseur: regle.fournisseur, date: c.date || aujourdhui(), sujet: c.sujet.slice(0, 120) };
+  delete M.mails.liens[c.cle];
   const consigner = (valeurs) => noter({ type: 'mail-recu', mail: c.cle, valeurs: { ...base, ...valeurs } });
   let pieces = regle.mode === 'client' ? [] : c.pieces.map((p) => ({ nom: p.nom, octets: octetsDe(p.contenu) }));
   if (!pieces.length && regle.mode === 'mail' && c.texte.trim()) pieces = [{ nom: c.sujet || 'recu', octets: await (await import('./mail-pdf.js')).mailEnPdf({ ...c, date: base.date }) }];
   if (!pieces.length) {
+    if (M.e.mail.recus[c.cle]) return 0;
     // Un lien en panne est réessayé pendant une semaine, puis la facture vous est demandée.
-    if (c.rate && base.date > ajouterJours(aujourdhui(), -7)) return 0;
+    if (c.rate && base.date > ajouterJours(aujourdhui(), -7)) { M.mails.liens[c.cle] = base; return 0; }
     // Un fournisseur écrit aussi pour autre chose : sans PDF, seul un sujet de facture vaut un rappel.
     await consigner({ issue: regle.mode === 'client' || c.rate || sujetDeFacture(c.sujet) ? 'attente' : 'autre' });
     return 0;

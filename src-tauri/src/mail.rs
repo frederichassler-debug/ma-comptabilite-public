@@ -159,6 +159,20 @@ fn telecharger(lien: &str) -> Result<Vec<u8>, String> {
     if pdf(&c) { Ok(c) } else { Err("le lien ne donne pas un PDF".into()) }
 }
 
+/// Le texte du mail. Sans version texte, la mise en forme (« <style type=… >») est ôtée avant la conversion.
+fn texte(m: &Message) -> String {
+    let Some(mail_parser::PartType::Html(h)) = m.text_body.first().and_then(|i| m.part(*i)).map(|p| &p.body) else {
+        return m.body_text(0).unwrap_or_default().into_owned();
+    };
+    let (bas, mut i, mut net) = (h.to_ascii_lowercase(), 0, String::with_capacity(h.len()));
+    while let Some(d) = bas[i..].find("<style").map(|p| i + p) {
+        net.push_str(&h[i..d]);
+        i = bas[d..].find("</style>").map_or(h.len(), |p| d + p + 8);
+    }
+    net.push_str(&h[i..]);
+    mail_parser::decoders::html::html_to_text(&net)
+}
+
 fn courrier(brut: &[u8], regle: &Regle, prendre: &dyn Fn(&str) -> Result<Vec<u8>, String>) -> Option<Courrier> {
     let m = MessageParser::default().parse(brut)?;
     let e = entete(&m);
@@ -184,7 +198,7 @@ fn courrier(brut: &[u8], regle: &Regle, prendre: &dyn Fn(&str) -> Result<Vec<u8>
         de: e.de,
         sujet: e.sujet,
         date: e.date,
-        texte: m.body_text(0).unwrap_or_default().chars().take(20000).collect(),
+        texte: texte(&m).chars().take(20000).collect(),
         pieces: pieces.into_iter().map(|(nom, c)| Piece { nom, contenu: B64.encode(c) }).collect(),
         rate,
     })
@@ -391,6 +405,14 @@ mod tests {
     }
     fn avec_pdf() -> String {
         format!("MIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=x\r\n\r\n--x\r\nContent-Type: text/plain\r\n\r\nBonjour\r\n--x\r\nContent-Type: application/octet-stream; name=\"F 12.pdf\"\r\nContent-Disposition: attachment; filename=\"F 12.pdf\"\r\nContent-Transfer-Encoding: base64\r\n\r\n{}\r\n--x--\r\n", B64.encode(DOC))
+    }
+
+    #[test]
+    fn mise_en_forme_otee_du_texte() {
+        let r = Regle { cle: "r".into(), ..Default::default() };
+        let brut = b"From: a@boutique.test\r\nSubject: Recu\r\nMessage-ID: <s@t>\r\nContent-Type: text/html; charset=utf-8\r\n\r\n<html><head><STYLE type=\"text/css\">p { color: red }</STYLE></head><body><style media=\"all\">a { top: 0 }</style><p>Total 12,00</p></body></html>";
+        let t = courrier(brut, &r, &|_| Err("non".into())).unwrap().texte;
+        assert!(t.contains("Total 12,00") && !t.contains("color") && !t.contains("top"), "{t}");
     }
 
     #[test]
