@@ -141,3 +141,4 @@ form.act.proc-saisie{border:1px solid var(--trait);border-radius:4px;padding:16p
 .proc-remettre{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center}
 .proc-mail{border:1px solid var(--trait);border-radius:4px;padding:16px;margin:0 0 14px;display:flex;flex-direction:column;gap:14px}.proc-corps{white-space:pre-wrap;overflow-wrap:anywhere;border-top:1px solid var(--trait);padding-top:14px}.proc-detail{white-space:pre-line}
 .proc-jointes{border:1px solid var(--trait);border-radius:4px;padding:8px 14px 10px;margin:0;display:flex;flex-direction:column;gap:8px}.proc-jointes legend{font-size:14px;color:var(--doux)}form.act.proc-saisie .case input{width:20px}
+.proc-societe{border-bottom:1px solid var(--trait);padding:10px 0}.proc-societe summary{font-weight:600}.proc-societe h3{margin:14px 0 2px;font-size:15px}

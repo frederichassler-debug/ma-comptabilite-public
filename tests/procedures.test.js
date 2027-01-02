@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { rejouer } from '../src/coeur/journal.js';
-import { cheminIci, cheminPartage, dossiers, lignes, manqueAuMail, rappels, taches, totaux } from '../src/coeur/procedures.js';
+import { cheminIci, cheminPartage, dossiers, lignes, manqueAuMail, parSociete, rappels, taches, totaux } from '../src/coeur/procedures.js';
 
 let n = 0;
 const ev = (type, x) => ({ id: `p${String(++n).padStart(3, '0')}`, t: new Date(Date.UTC(2030, 0, 1, 8, 0, n)).toISOString(), type: `procedure-${type}`, ...x });
@@ -51,4 +51,11 @@ test('un mail ne part que complet, et une seule fois', () => {
   assert.equal(manqueAuMail(c), '');
   assert.match(manqueAuMail({ ...c, corps: 'Rendu le [date]' }), /\[date\]/);
   for (const x of [{ a: '' }, { a: 'a@exemple' }, { cc: 'rien' }, { objet: ' ' }, { corps: undefined }, { envoye: '2030-01-01' }]) assert.notEqual(manqueAuMail({ ...c, ...x }), '');
+});
+
+test('personnes rangées par société, puis par service', () => {
+  const c = (texte, societe, service) => ({ texte, societe, service });
+  const r = parSociete([c('a', 'Duval', 'Pose'), c('b'), c('c', 'Duval', ''), c('d', 'Duval', 'Pose'), c('e', 'Duval', 'Direction')]);
+  assert.deepEqual(r.seules.map((x) => x.texte), ['b']);
+  assert.deepEqual(r.societes.map((s) => [s.nom, s.services.map((v) => [v.nom, v.gens.map((x) => x.texte).join('')])]), [['Duval', [['', 'c'], ['Pose', 'ad'], ['Direction', 'e']]]]);
 });

@@ -1,13 +1,13 @@
 // Écrans de l'onglet Procédures. Les règles sont dans coeur/procedures.js.
 import { dateFr, euros, lireMontant } from './coeur/texte.js';
-import { ETATS, TYPES_MONTANT, adresses, cheminIci, cheminPartage, dossiers, lignes, manqueAuMail, rappels, taches, totaux } from './coeur/procedures.js';
+import { ETATS, TYPES_MONTANT, adresses, cheminIci, cheminPartage, dossiers, lignes, manqueAuMail, parSociete, rappels, taches, totaux } from './coeur/procedures.js';
 
 const nouvelleCle = () => crypto.randomUUID().slice(0, 13);
 const TITRES = { tache: 'la tâche', date: 'la date', piece: 'la pièce', montant: 'le montant', contact: 'le contact', etape: 'l’étape', courrier: 'le mail' };
 
 export function creerProcedures({ M, mails, api, noter, rendre, dire, aller, ouvrir, esc, btn, option, pluriel, aujourdhui }) {
   // form : la saisie ouverte, { sorte, cle, valeurs } ; rapide : la tâche en cours de frappe ; retiree : la dernière ligne retirée, pour la remettre.
-  const S = { dossier: null, form: null, rapide: {}, retiree: null, faites: false, lu: null, confirme: null, envoi: false };
+  const S = { dossier: null, form: null, rapide: {}, retiree: null, faites: false, lu: null, confirme: null, envoi: false, societes: new Set() };
   // lu : le mail ouvert ; confirme : celui dont l'envoi attend un dernier oui ; envoi : il est en train de partir.
   const P = () => M.e.procedures, actif = () => { const l = dossiers(P()); return l.find((d) => d.cle === S.dossier) ?? l[0] ?? null; };
   const dans = (sorte) => lignes(P(), actif().cle, sorte);
@@ -24,7 +24,7 @@ export function creerProcedures({ M, mails, api, noter, rendre, dire, aller, ouv
     montant: () => champ('texte', 'Libellé', 'required maxlength="160"') + champ('montant', 'Montant', 'required inputmode="decimal"') + liste('type', 'De quoi s’agit-il ?', TYPES_MONTANT) + champ('date', 'Date (facultatif)', 'type="date"'),
     etape: () => champ('texte', 'Étape', 'required maxlength="160"') + zone('detail', 'Comment faire (facultatif)'),
     courrier: () => champ('texte', 'Nom du mail, pour vous y retrouver', 'required maxlength="120"') + champ('a', 'À', 'placeholder="nom@exemple.fr"') + champ('cc', 'Copie (facultatif)') + champ('objet', 'Objet', 'maxlength="200"') + zone('corps', 'Texte', 14) + aJoindre(),
-    contact: () => champ('texte', 'Nom', 'required maxlength="120"') + champ('role', 'Rôle', 'maxlength="120"') + champ('tel', 'Téléphone', 'maxlength="30"') + champ('mail', 'Mail', 'type="email"'),
+    contact: () => champ('texte', 'Nom', 'required maxlength="120"') + choix('societe', 'Société (facultatif)') + choix('service', 'Service (facultatif)') + champ('role', 'Rôle', 'maxlength="120"') + champ('tel', 'Téléphone', 'maxlength="30"') + champ('mail', 'Mail', 'type="email"'),
   };
   const fichiers = () => dans('piece').filter((x) => x.icloud || x.fichier);
   const aJoindre = () => (fichiers().length ? `<fieldset class="proc-jointes"><legend>Pièces à joindre</legend>${fichiers().map((x) => `<label class="case"><input type="checkbox" name="joindre" value="${esc(x.cle)}"${S.form.valeurs.jointes?.includes(x.cle) ? ' checked' : ''}>${esc(x.texte)}</label>`).join('')}</fieldset>` : '');
@@ -33,6 +33,8 @@ export function creerProcedures({ M, mails, api, noter, rendre, dire, aller, ouv
     return `<form class="act proc-saisie" data-form="proc-saisie">${CHAMPS[sorte]()}<div class="boutons"><button class="btn fort">Enregistrer</button>${btn('Annuler', 'proc-fermer')}${cle ? btn(sorte === 'dossier' ? 'Retirer ce dossier' : `Retirer ${TITRES[sorte]}`, 'proc-retirer', { sorte, cle }) : ''}</div></form>`;
   }
   const enSaisie = (sorte, cle = null) => S.form?.sorte === sorte && S.form.cle === cle;
+  /** Un champ libre qui propose les noms déjà écrits dans le dossier. */
+  const choix = (nom, titre) => champ(nom, titre, `maxlength="120" list="proc-${nom}"`) + `<datalist id="proc-${nom}">${[...new Set(dans('contact').map((x) => x[nom]).filter(Boolean))].map((t) => `<option value="${esc(t)}">`).join('')}</datalist>`;
   const ajout = (sorte, texte, plus = '') => (enSaisie(sorte) ? formulaire() : `<div class="boutons">${btn(texte, 'proc-saisir', { sorte })}${plus}</div>`);
   const modifier = (sorte, x) => `<button type="button" class="lien" data-a="proc-saisir" data-sorte="${sorte}" data-cle="${esc(x.cle)}" aria-label="Modifier ${esc(x.texte)}">Modifier</button>`;
   const rang = (sorte, x, corps, boutons = '') => (enSaisie(sorte, x.cle) ? formulaire() : `<div class="ligne"><div class="libelle">${corps}</div><div class="proc-actions">${boutons}${modifier(sorte, x)}</div></div>`);
@@ -87,7 +89,13 @@ export function creerProcedures({ M, mails, api, noter, rendre, dire, aller, ouv
     return `<section class="bloc"><h2>Mails à envoyer</h2><p class="doux">Rien ne part sans votre clic.</p><div>${reste.map(courrier).join('') || '<p class="doux">Aucun mail à envoyer.</p>'}</div>${ajout('courrier', 'Préparer un mail')}${partis.length ? `<h3>Mails envoyés</h3><div>${partis.map(courrier).join('')}</div>` : ''}</section>`;
   }
 
-  const blocContacts = () => `<section class="bloc"><h2>Personnes</h2><div>${dans('contact').map((x) => rang('contact', x, `<b>${esc(x.texte)}</b>${[x.role, x.tel, x.mail].filter(Boolean).map((t) => `<br><span class="doux">${esc(t)}</span>`).join('')}`)).join('')}</div>${ajout('contact', 'Ajouter une personne')}</section>`;
+  const personne = (x) => rang('contact', x, `<b>${esc(x.texte)}</b>${[x.role, x.tel, x.mail].filter(Boolean).map((t) => `<br><span class="doux">${esc(t)}</span>`).join('')}`);
+  /** Une société se déroule : ses coordonnées d'abord, puis ses personnes, service par service. */
+  const societe = ({ nom, services }) => `<details class="proc-societe" data-societe="${esc(nom)}"${S.societes.has(nom) ? ' open' : ''}><summary>${esc(nom)}</summary>${services.map(({ nom: service, gens }) => `${service ? `<h3>${esc(service)}</h3>` : ''}${gens.map(personne).join('')}`).join('')}</details>`;
+  function blocContacts() {
+    const { seules, societes } = parSociete(dans('contact'));
+    return `<section class="bloc"><h2>Personnes</h2><div>${societes.map(societe).join('')}${seules.map(personne).join('')}</div>${ajout('contact', 'Ajouter une personne')}</section>`;
+  }
 
   function vue() {
     const l = dossiers(P()), d = actif();
@@ -159,7 +167,7 @@ export function creerProcedures({ M, mails, api, noter, rendre, dire, aller, ouv
     const cle = ev.target.dataset?.procTache;
     if (cle) try { await ecrire('tache', cle, { fait: ev.target.checked ? aujourdhui() : null }); } catch (err) { ev.target.checked = !ev.target.checked; dire(`La case n’a pas été enregistrée : ${err?.message ?? err}`); }
   });
-  document.addEventListener('toggle', (ev) => { if (ev.target.id === 'proc-faites') S.faites = ev.target.open; }, true);
+  document.addEventListener('toggle', (ev) => { if (ev.target.id === 'proc-faites') S.faites = ev.target.open; const s = ev.target.dataset?.societe; if (s) S.societes[ev.target.open ? 'add' : 'delete'](s); }, true);
   document.addEventListener('submit', async (ev) => {
     const f = mien(ev);
     if (!f) return;
@@ -167,6 +175,7 @@ export function creerProcedures({ M, mails, api, noter, rendre, dire, aller, ouv
     const v = Object.fromEntries([...new FormData(f)].map(([k, t]) => [k, t.trim()])), rapide = f.dataset.form === 'proc-rapide';
     if (!(v.titre ?? v.texte)) return dire('Il manque le nom.');
     if (f.elements.corps) { delete v.joindre; v.jointes = new FormData(f).getAll('joindre'); }
+    if (v.societe) S.societes.add(v.societe);
     if ('montant' in v) {
       v.montant = lireMontant(v.montant);
       if (!(v.montant > 0)) { dire('Le montant n’est pas lisible. Exemple : 78,50'); return f.montant.focus(); }

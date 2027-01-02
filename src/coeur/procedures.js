@@ -42,6 +42,19 @@ export function totaux(p, dossier) {
   return { ...t, reste: t.reclame - t.recu };
 }
 
+/** Les personnes, rangées par société puis par service, dans l'ordre où ils ont été écrits ; sans service d'abord. */
+export function parSociete(contacts) {
+  const seules = contacts.filter((c) => !c.societe), societes = [];
+  for (const c of contacts) {
+    if (!c.societe) continue;
+    let s = societes.find((x) => x.nom === c.societe);
+    if (!s) societes.push(s = { nom: c.societe, services: [{ nom: '', gens: [] }] });
+    let v = s.services.find((x) => x.nom === (c.service ?? ''));
+    if (!v) s.services.push(v = { nom: c.service, gens: [] });
+    v.gens.push(c);
+  }
+  return { seules, societes };
+}
 /** Les adresses d'un champ « À » ou « Copie », séparées par des virgules ; null si l'une d'elles est mal écrite. */
 export function adresses(s) {
   const l = String(s ?? '').split(/[,;\s]+/).filter(Boolean);
