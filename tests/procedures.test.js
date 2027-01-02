@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { rejouer } from '../src/coeur/journal.js';
-import { cheminIci, cheminPartage, dossiers, lignes, rappels, taches, totaux } from '../src/coeur/procedures.js';
+import { cheminIci, cheminPartage, dossiers, lignes, manqueAuMail, rappels, taches, totaux } from '../src/coeur/procedures.js';
 
 let n = 0;
 const ev = (type, x) => ({ id: `p${String(++n).padStart(3, '0')}`, t: new Date(Date.UTC(2030, 0, 1, 8, 0, n)).toISOString(), type: `procedure-${type}`, ...x });
@@ -44,4 +44,11 @@ test('une pièce d’iCloud choisie sur Mac s’ouvre sur PC, même avec des acc
   assert.equal(cheminIci(piece, pc), 'C:\\Users\\y\\iCloudDrive\\Essai\\reçu.pdf');
   assert.deepEqual(cheminPartage('C:\\Autre\\a.pdf', pc), { fichier: 'C:\\Autre\\a.pdf' });
   assert.equal(cheminIci(piece, null), null);
+});
+
+test('un mail ne part que complet, et une seule fois', () => {
+  const c = { a: 'a@exemple.fr, b@exemple.fr', objet: 'Essai', corps: 'Bonjour' };
+  assert.equal(manqueAuMail(c), '');
+  assert.match(manqueAuMail({ ...c, corps: 'Rendu le [date]' }), /\[date\]/);
+  for (const x of [{ a: '' }, { a: 'a@exemple' }, { cc: 'rien' }, { objet: ' ' }, { corps: undefined }, { envoye: '2030-01-01' }]) assert.notEqual(manqueAuMail({ ...c, ...x }), '');
 });

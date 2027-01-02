@@ -1,5 +1,5 @@
 //! Factures reçues par mail. La boîte est seulement lue : dossiers ouverts par EXAMINE, messages par BODY.PEEK.
-//! Aucun mail n'est modifié, déplacé, effacé, ni marqué comme lu. Le mot de passe reste dans le trousseau de l'ordinateur.
+//! Aucun mail n'est modifié, déplacé, effacé, ni marqué comme lu. Un mail ne part que par `mail_envoyer`, après votre clic. Le mot de passe reste dans le trousseau de l'ordinateur.
 
 use base64::{engine::general_purpose::STANDARD as B64, Engine};
 use mail_parser::{Message, MessageParser, MimeHeaders};
@@ -352,6 +352,96 @@ pub async fn mail_relever(boite: String, adresse: String, depuis: String, regles
     .await
 }
 
+// ---------- Envoi ----------
+
+fn serveur_envoi(boite: &str) -> Result<&'static str, String> {
+    match boite {
+        "gmail" => Ok("smtp.gmail.com"),
+        "orange" => Ok("smtp.orange.fr"),
+        _ => Err("Boîte mail inconnue".into()),
+    }
+}
+
+/// Le mail prêt à partir. copie_a_soi : Orange ne garde pas les mails envoyés d'ici, une copie cachée revient donc à l'expéditeur.
+fn preparer(de: &str, a: &[String], cc: &[String], objet: &str, corps: &str, jointes: Vec<(String, Vec<u8>)>, copie_a_soi: bool) -> Result<lettre::Message, String> {
+    use lettre::message::{header::ContentType, Attachment, Mailbox, MultiPart, SinglePart};
+    let boite = |x: &str| x.parse::<Mailbox>().map_err(|_| format!("Adresse mal écrite : {x}"));
+    if a.is_empty() {
+        return Err("Il manque le destinataire".into());
+    }
+    let mut m = lettre::Message::builder().from(boite(de)?).subject(objet);
+    for x in a {
+        m = m.to(boite(x)?);
+    }
+    for x in cc {
+        m = m.cc(boite(x)?);
+    }
+    if copie_a_soi {
+        m = m.bcc(boite(de)?);
+    }
+    let texte = SinglePart::plain(corps.to_string());
+    if jointes.is_empty() {
+        return m.singlepart(texte).map_err(|e| e.to_string());
+    }
+    let tout = jointes.into_iter().fold(MultiPart::mixed().singlepart(texte), |p, (nom, contenu)| {
+        let genre = if nom.to_lowercase().ends_with(".pdf") { "application/pdf" } else { "application/octet-stream" };
+        p.singlepart(Attachment::new(nom).body(contenu, ContentType::parse(genre).expect("type connu")))
+    });
+    m.multipart(tout).map_err(|e| e.to_string())
+}
+
+fn lire_jointes(chemins: &[String]) -> Result<Vec<(String, Vec<u8>)>, String> {
+    let mut total = 0;
+    chemins
+        .iter()
+        .map(|c| {
+            let p = Path::new(c);
+            let nom = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+            if !super::extension_ouvrable(&nom) {
+                return Err(format!("Ce type de fichier ne se joint pas : {nom}"));
+            }
+            super::attendre_icloud(p)?;
+            let contenu = fs::read(p).map_err(|e| format!("La pièce « {nom} » ne se lit pas ({e})"))?;
+            total += contenu.len() as u64;
+            if total > TAILLE_MAX {
+                return Err("Les pièces jointes dépassent 15 Mo".into());
+            }
+            Ok((nom, contenu))
+        })
+        .collect()
+}
+
+fn expedier(t: &lettre::SmtpTransport, m: &lettre::Message) -> Result<(), String> {
+    use lettre::Transport;
+    t.send(m).map(|_| ()).map_err(|e| match e.status().map(u16::from) {
+        Some(530 | 534 | 535) => REFUS.to_string(),
+        Some(_) => format!("Le mail n'est pas parti, la boîte l'a refusé ({e})"),
+        // Sans réponse du serveur, on ne sait pas si le mail est parti.
+        None => format!("La boîte n'a pas répondu ({e}). Avant de recommencer, vérifiez que le mail n'est pas déjà parti"),
+    })
+}
+
+/// Envoie un mail depuis une boîte déjà connectée, avec le mot de passe du trousseau.
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub async fn mail_envoyer(boite: String, adresse: String, a: Vec<String>, cc: Vec<String>, objet: String, corps: String, jointes: Vec<String>) -> Result<(), String> {
+    a_part(move || {
+        let hote = serveur_envoi(&boite)?;
+        let m = preparer(&adresse, &a, &cc, &objet, &corps, lire_jointes(&jointes)?, boite == "orange")?;
+        let mot = casier(&boite, &adresse)?.get_password().map_err(|e| match e {
+            keyring::Error::NoEntry => REFUS.to_string(),
+            e => format!("Le trousseau de cet ordinateur n'a pas donné le mot de passe ({e})"),
+        })?;
+        let t = lettre::SmtpTransport::relay(hote)
+            .map_err(|e| e.to_string())?
+            .credentials(lettre::transport::smtp::authentication::Credentials::new(adresse, mot))
+            .timeout(Some(Duration::from_secs(60)))
+            .build();
+        expedier(&t, &m)
+    })
+    .await
+}
+
 /// Range un PDF venu d'un mail dans « Factures ». Ne remplace jamais un fichier.
 #[tauri::command]
 pub async fn mail_ranger(racine: String, vers: String, contenu: String) -> Result<(), String> {
@@ -479,6 +569,65 @@ mod tests {
             recu.push(cmd.to_string());
             ecrit.write_all(format!("{r}{tag} OK fait\r\n").as_bytes()).unwrap();
         }
+    }
+
+    #[test]
+    fn mail_prepare_avec_piece_et_copie_cachee() {
+        let a = vec!["a@exemple.fr".to_string()];
+        let m = preparer("moi@exemple.fr", &a, &["b@exemple.fr".into()], "Été", "Bonjour,\nà bientôt", vec![("reçu.pdf".into(), b"%PDF-1".to_vec())], true).unwrap();
+        assert_eq!(m.envelope().to().iter().map(|x| x.to_string()).collect::<Vec<_>>(), ["a@exemple.fr", "b@exemple.fr", "moi@exemple.fr"]);
+        let brut = m.formatted();
+        let lu = MessageParser::default().parse(&brut).unwrap();
+        assert_eq!((lu.subject().unwrap(), lu.body_text(0).unwrap().replace("\r\n", "\n").trim()), ("Été", "Bonjour,\nà bientôt"));
+        assert_eq!(lu.attachments().next().unwrap().attachment_name(), Some("reçu.pdf"));
+        assert!(!String::from_utf8_lossy(&brut).contains("Bcc"));
+        assert!(preparer("moi@exemple.fr", &["pas une adresse".into()], &[], "x", "y", vec![], false).is_err());
+        assert!(preparer("moi@exemple.fr", &[], &[], "x", "y", vec![], false).is_err());
+    }
+
+    /// Faux serveur d'envoi : rend les lignes reçues. `reponse` : ce qu'il dit une fois le mail transmis.
+    fn faux_envoi(reponse: &'static str) -> (Result<(), String>, Vec<String>) {
+        use std::io::{BufRead, BufReader};
+        let ecoute = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = ecoute.local_addr().unwrap().port();
+        let serveur = std::thread::spawn(move || {
+            let mut flux = ecoute.accept().unwrap().0;
+            let mut lu = vec![];
+            flux.write_all(b"220 essai\r\n").unwrap();
+            let mut donnees = false;
+            for l in BufReader::new(flux.try_clone().unwrap()).lines().map_while(Result::ok) {
+                let r = if donnees && l != "." {
+                    ""
+                } else if l == "." {
+                    donnees = false;
+                    reponse
+                } else if l == "DATA" {
+                    donnees = true;
+                    "354 oui\r\n"
+                } else {
+                    "250 oui\r\n"
+                };
+                lu.push(l);
+                if flux.write_all(r.as_bytes()).is_err() {
+                    break;
+                }
+            }
+            lu
+        });
+        let m = preparer("moi@exemple.fr", &["a@exemple.fr".into()], &[], "x", "y", vec![], true).unwrap();
+        let t = lettre::SmtpTransport::builder_dangerous("127.0.0.1").port(port).timeout(Some(Duration::from_secs(5))).build();
+        let r = expedier(&t, &m);
+        drop(t);
+        (r, serveur.join().unwrap())
+    }
+
+    #[test]
+    fn envoi_au_serveur() {
+        let (r, lu) = faux_envoi("250 parti\r\n");
+        r.unwrap();
+        assert_eq!(lu.iter().filter(|l| l.starts_with("RCPT TO:")).count(), 2);
+        assert_eq!(faux_envoi("535 non\r\n").0.unwrap_err(), REFUS);
+        assert!(faux_envoi("550 non\r\n").0.unwrap_err().contains("refusé"));
     }
 
     #[test]

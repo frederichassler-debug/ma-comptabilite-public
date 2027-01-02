@@ -15,6 +15,8 @@ const depart = [
   ligne('date', { date: '2029-11-05', texte: 'Commande signée' }), ligne('date', { date: '2030-01-14', texte: 'Livraison incomplète' }), ligne('date', { date: '2030-02-11', texte: 'Courrier de relance envoyé' }), ligne('date', { date: '2030-03-25', texte: 'Fin du délai laissé par la lettre' }),
   ligne('montant', { type: 'reclame', texte: 'Plan de travail non posé', montant: 90000 }), ligne('montant', { type: 'recu', texte: 'Geste commercial', montant: 15000, date: '2030-02-20' }), ligne('montant', { type: 'frais', texte: 'Lettre recommandée', montant: 800 }),
   ligne('piece', { texte: 'Bon de commande', date: '2029-11-05', icloud: 'Comptabilité/Factures/Pro/2026/Orange/copie.pdf' }), ligne('piece', { texte: 'Mail de relance', date: '2030-01-28', lien: 'https://exemple.fr/mail' }),
+  ligne('etape', { texte: 'Écrire au vendeur', detail: 'Par lettre recommandée, en gardant une copie.' }), ligne('etape', { texte: 'Saisir le conciliateur' }),
+  ligne('courrier', { texte: 'Demande de pose', a: 'contact@exemple.fr', objet: 'Plan de travail', corps: 'Bonjour,\n\nMerci de poser le plan de travail avant la fin du mois.\n\nCordialement' }), ligne('courrier', { texte: 'Mise en demeure', a: 'contact@exemple.fr', objet: 'Mise en demeure', corps: 'Commande du [date à compléter].' }),
   ligne('contact', { texte: 'Camille Exemple', role: 'Chef de chantier', tel: '00 00 00 00 00' }),
 ];
 
@@ -40,6 +42,7 @@ await ouvrir(depart);
 await page.waitForFunction(() => window.__M.maj, null, { timeout: 45000 });
 ok(/Cuisine jamais terminée : 1 tâche à faire/.test(await texte('#vue')), 'la tâche de la semaine est dans « À faire »');
 await page.screenshot({ path: 'captures/procedures-accueil.png' });
+await page.evaluate(() => localStorage.setItem('boites-mail', JSON.stringify([{ boite: 'orange', adresse: 'moi@exemple.fr' }])));
 await page.click('[data-a=proc-voir]'); await photo('dossier');
 let t = await texte('#vue'); ok(propre(t) && /Reste à obtenir ?750,00 €/.test(t) && /1 faite sur 4/.test(t), 'dossier affiché, totaux justes');
 await page.click('.proc-tache:has-text("lettre recommandée") input'); await attendre(() => /2 faites sur 4/.test(document.querySelector('#vue').textContent)); ok(true, 'tâche cochée');
@@ -50,6 +53,14 @@ await page.fill('.proc-saisie [name=montant]', '1 250,50'); await page.click('.p
 await page.click('[data-a=proc-fichiers]'); await attendre(() => document.querySelectorAll('[data-a=proc-ouvrir]').length === 4); ok(true, 'deux fichiers ajoutés');
 await page.click('[data-a=proc-ouvrir]'); await page.locator('#lecteur[open]').waitFor(); ok(true, 'un PDF de Comptabilité s’ouvre dans la Liseuse'); // La Liseuse prend le curseur quand elle a fini de s'ouvrir : on la laisse finir avant de fermer.
 await attendre(() => document.activeElement?.tagName === 'IFRAME'); await page.click('[data-a=fermer-lecteur]');
+const envoyes = () => (fs.existsSync('exemple/envoyes.jsonl') ? fs.readFileSync('exemple/envoyes.jsonl', 'utf8').trim().split('\n').map((x) => JSON.parse(x)) : []);
+fs.rmSync('exemple/envoyes.jsonl', { force: true });
+await page.click('[aria-label="Lire Mise en demeure"]'); ok(await page.locator('.proc-mail [data-a=proc-confirmer]').count() === 0 && /date à compléter/.test(await texte('#vue')), 'mail avec un blanc : pas d’envoi possible');
+await page.click('[aria-label="Modifier Demande de pose"]'); await page.check('[name=joindre] >> nth=0'); await page.click('.proc-saisie .fort'); await page.click('[aria-label="Lire Demande de pose"]'); await photo('mail');
+await page.click('.proc-mail [data-a=proc-confirmer]'); ok(!envoyes().length && /depuis moi@exemple.fr \?/.test(await texte('.proc-mail')), 'le premier clic demande confirmation, rien n’est parti');
+fs.writeFileSync('exemple/boite-en-panne', ''); await page.click('[data-a=proc-envoyer]'); await attendre(() => /ne répond pas/.test(document.querySelector('#message').textContent)); fs.rmSync('exemple/boite-en-panne'); erreurs.splice(0, erreurs.length, ...erreurs.filter((x) => !/status of 500/.test(x))); ok(await page.locator('.proc-mail [data-a=proc-confirmer]').count() === 1, 'panne : signalée, mail gardé');
+await page.click('.proc-mail [data-a=proc-confirmer]'); await page.click('[data-a=proc-envoyer]'); await attendre(() => /Envoyé le 6 mars 2030 depuis moi@exemple.fr/.test(document.querySelector('#vue').textContent)); ok(envoyes().length === 1 && envoyes()[0].jointes.length === 1 && envoyes()[0].a[0] === 'contact@exemple.fr', 'confirmé : parti une fois, avec sa pièce');
+await page.click('[aria-label="Fermer Demande de pose"]'); await page.click('[aria-label="Lire Mise en demeure"]'); await page.click('[data-a=proc-parti]'); await page.click('[data-a=proc-a-envoyer]'); await attendre(() => !document.querySelector('[data-a=proc-a-envoyer]')); ok(envoyes().length === 1, 'noté envoyé à la main, puis remis à envoyer');
 await page.click('[aria-label="Modifier Camille Exemple"]'); await page.click('[data-a=proc-retirer]'); await page.click('[data-a=proc-remettre]'); await page.locator('b', { hasText: 'Camille Exemple' }).waitFor(); ok(true, 'personne retirée, puis remise');
 await page.click('[data-a=proc-saisir][data-sorte=dossier][data-cle]'); await page.locator('.proc-saisie [name=resume]').pressSequentially('abc'); await page.evaluate(() => dispatchEvent(new Event('focus'))); ok(await page.evaluate(() => document.activeElement.name === 'resume'), 'le curseur reste dans le texte');
 await page.selectOption('[name=etat]', 'clos'); await page.click('.proc-saisie .fort'); await page.click('[data-o=accueil]'); ok(!/Cuisine jamais/.test(await texte('#vue')), 'dossier clos : plus de rappel');

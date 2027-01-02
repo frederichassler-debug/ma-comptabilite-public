@@ -83,6 +83,7 @@ function serveurEssai() {
       }
       return r;
     },
+    mail_envoyer: (m) => { if (fs.existsSync('exemple/boite-en-panne')) throw new Error('La boîte ne répond pas.'); fs.appendFileSync('exemple/envoyes.jsonl', `${JSON.stringify(m)}\n`); return null; },
     mail_ranger: ({ vers, contenu }) => { const p = dedans(`${racine}/Factures/${vers}`); if (fs.existsSync(p)) throw new Error(`Existe déjà : ${vers}`); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, Buffer.from(contenu, 'base64')); return null; },
     mail_regles: () => lireSi('exemple/regles-mail.json', 'null'),
   };

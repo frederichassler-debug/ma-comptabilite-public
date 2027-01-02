@@ -660,7 +660,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             sous_dossiers, lister, lire, journal_lire, journal_ajouter, cache_lire, cache_ecrire, synchroniser, ecrire_aide, ouvrir, montrer, imprimer, ancienne_impression, ouvrir_banque,
             classer, annuler_classement, effacer_originaux, sauvegarder,
-            mail::mail_connecter, mail::mail_oublier, mail::mail_relever, mail::mail_ranger, mail::mail_regles, mail::ouvrir_site,
+            mail::mail_connecter, mail::mail_oublier, mail::mail_relever, mail::mail_ranger, mail::mail_envoyer, mail::mail_regles, mail::ouvrir_site,
             liseuse::scan_tree, liseuse::list_pdfs, liseuse::sync_defaults, liseuse::sync_read, liseuse::sync_write, liseuse::file_fingerprint, liseuse::relink_files
         ])
         .run(tauri::generate_context!())

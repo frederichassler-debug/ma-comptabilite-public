@@ -62,6 +62,7 @@ export const api = {
   mailConnecter: (boite, adresse, mot) => appel('mail_connecter', { boite, adresse, mot }),
   mailOublier: (boite, adresse) => appel('mail_oublier', { boite, adresse }),
   mailRelever: (demande) => appel('mail_relever', demande),
+  mailEnvoyer: ({ boite, adresse, a, cc, objet, corps, jointes }) => appel('mail_envoyer', { boite, adresse, a, cc, objet, corps, jointes }),
   mailRanger: (racine, vers, contenu) => appel('mail_ranger', { racine, vers, contenu }),
   mailRegles: (racine) => appel('mail_regles', { racine }),
   ouvrirSite: (adresse) => appel('ouvrir_site', { adresse }),

@@ -484,7 +484,7 @@ const impots = creerImpots({ M, nomCompte, noter, rendre: () => rendre(), dire: 
 // ---------- Procédures ----------
 
 const procedures = creerProcedures({
-  M, api, noter, rendre: () => rendre(), dire: (t) => dire(t), aller: () => actions.onglet({ o: 'procedures' }), esc, btn, option: (v, t, choisi) => option(v, t, choisi), pluriel, aujourdhui,
+  M, mails, api, noter, rendre: () => rendre(), dire: (t) => dire(t), aller: () => actions.onglet({ o: 'procedures' }), esc, btn, option: (v, t, choisi) => option(v, t, choisi), pluriel, aujourdhui,
   // Une pièce rangée hors de Comptabilité s'ouvre dans le programme habituel de l'ordinateur.
   ouvrir: (chemin) => actions[/^[\\/]/.test(chemin.split(M.e.reglages.racine)[1] ?? '') ? 'ouvrir' : 'dehors']({ chemin }),
 });

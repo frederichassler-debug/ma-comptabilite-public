@@ -3,7 +3,7 @@ import { ajouterJours } from './texte.js';
 
 export const ETATS = { preparation: 'En préparation', cours: 'En cours', clos: 'Clos' };
 /** Ce qu'un dossier contient. */
-export const SORTES = ['tache', 'date', 'piece', 'montant', 'contact'];
+export const SORTES = ['tache', 'date', 'piece', 'montant', 'contact', 'etape', 'courrier'];
 export const TYPES_MONTANT = { reclame: 'Je réclame', frais: 'Frais engagés', recu: 'Déjà remboursé' };
 
 export const proceduresInitiales = () => ({ dossiers: {}, lignes: {} });
@@ -40,6 +40,21 @@ export function totaux(p, dossier) {
   const t = { reclame: 0, frais: 0, recu: 0 };
   for (const l of lignes(p, dossier, 'montant')) t[l.type] += l.montant;
   return { ...t, reste: t.reclame - t.recu };
+}
+
+/** Les adresses d'un champ « À » ou « Copie », séparées par des virgules ; null si l'une d'elles est mal écrite. */
+export function adresses(s) {
+  const l = String(s ?? '').split(/[,;\s]+/).filter(Boolean);
+  return l.every((x) => /^[^@<>"]+@[^@<>"]+\.[a-z]{2,}$/i.test(x)) ? l : null;
+}
+/** Ce qui empêche un mail de partir, ou rien. Un passage entre crochets est un blanc laissé à remplir. */
+export function manqueAuMail(c) {
+  if (c.envoye) return 'Ce mail est déjà parti.';
+  if (!adresses(c.a)?.length) return 'L’adresse du destinataire manque ou est mal écrite.';
+  if (!adresses(c.cc)) return 'L’adresse en copie est mal écrite.';
+  if (!c.objet?.trim() || !c.corps?.trim()) return 'L’objet ou le texte est vide.';
+  const blanc = `${c.objet}\n${c.corps}`.match(/\[[^\]]*\]/);
+  return blanc ? `Il reste un passage à compléter : ${blanc[0]}` : '';
 }
 
 const ALERTE = 7;
