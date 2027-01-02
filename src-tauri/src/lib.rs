@@ -591,9 +591,15 @@ fn ecrire_aide(chemin: String, contenu: String) -> Result<(), String> {
 
 // ---------- Ouverture ----------
 
+/// Ce qui s'ouvre dans le programme habituel de l'ordinateur : les pièces d'une procédure peuvent être des images ou des courriers.
+fn extension_ouvrable(nom: &str) -> bool {
+    let n = nom.to_lowercase();
+    extension_lisible(&n) || [".png", ".jpg", ".jpeg", ".heic", ".docx", ".odt", ".eml", ".txt"].iter().any(|e| n.ends_with(e))
+}
+
 #[tauri::command]
 fn ouvrir(chemin: String) -> Result<(), String> {
-    if !extension_lisible(&chemin) {
+    if !extension_ouvrable(&chemin) {
         return Err("Ce type de fichier ne s'ouvre pas d'ici".into());
     }
     tauri_plugin_opener::open_path(chemin, None::<&str>).map_err(|e| e.to_string())

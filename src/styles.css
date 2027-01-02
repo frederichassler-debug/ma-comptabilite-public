@@ -129,3 +129,13 @@ form.act{display:flex;flex-direction:column;gap:14px}.champs{display:flex;flex-w
 .impots form.act>.champ{max-width:520px}.impots form.act>.champ :is(input,select){max-width:240px}
 .cartes-bleues{margin-bottom:18px}.cartes-bleues summary{flex-wrap:wrap;gap:4px 20px}.cartes-bleues summary::before{content:'›';color:var(--doux)}.cartes-bleues[open] summary::before{transform:rotate(90deg)}.cartes-bleues p{margin-bottom:10px}
 .choix-piece .raison{color:var(--ok);font-weight:600;font-size:14px}
+
+/* Onglet Procédures. */
+.procedures{display:flex;flex-direction:column;gap:24px}.procedures h2.manchette{padding-bottom:0}
+textarea{font:16px/1.5 'Libre Franklin',Arial,sans-serif;padding:10px;border:1px solid #8A96A1;border-radius:4px;background:#fff;color:var(--encre);width:100%;resize:vertical}textarea:focus-visible{outline:3px solid var(--lien);outline-offset:2px}
+.proc-tete{display:flex;flex-direction:column;gap:8px}.proc-resume{max-width:75ch;white-space:pre-line}
+.proc-actions{display:flex;gap:16px;align-items:flex-start;flex:none}.proc-actions .lien{padding:0}.procedures summary{color:var(--lien);text-decoration:underline;width:fit-content}.proc-tache{align-items:flex-start;cursor:pointer;font-size:16px}.proc-tache input{margin:2px 0 0}.proc-tache.faite .quoi{text-decoration:line-through;color:var(--doux)}
+.proc-retard{color:var(--regler);font-weight:600;font-size:14px}.proc-total b{font-size:24px;line-height:1.2}
+.proc-rapide{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end}.proc-rapide .champ:first-child{flex:1 1 260px}.proc-rapide input{width:100%}
+form.act.proc-saisie{border:1px solid var(--trait);border-radius:4px;padding:16px;margin:8px 0}form.act.proc-saisie>.champ{max-width:560px}.proc-saisie :is(input,select){width:100%}
+.proc-remettre{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center}

@@ -18,6 +18,7 @@ export const api = {
     const defaultPath = await import('@tauri-apps/api/path').then((p) => p.downloadDir()).catch(() => undefined);
     return dialogue.open({ multiple: true, title: 'Choisir des factures en PDF', defaultPath, filters: [{ name: 'PDF', extensions: ['pdf'] }] });
   },
+  choisirPieces: async () => (enTauri ? dialogue.open({ multiple: true, title: 'Choisir les pièces du dossier', filters: [{ name: 'Documents et images', extensions: ['pdf', 'png', 'jpg', 'jpeg', 'heic', 'docx', 'odt', 'eml', 'txt'] }] }) : appel('choisir_pieces')),
   sauvegarder: (racine, vers) => appel('sauvegarder', { racine, vers }),
   choisirReleve: async () => (enTauri ? dialogue.open({ title: 'Choisir un relevé', filters: [{ name: 'Relevés', extensions: ['pdf', 'csv', 'ofx'] }] }) : appel('choisir_releve')),
   sousDossiers: (dossier) => appel('sous_dossiers', { dossier }),

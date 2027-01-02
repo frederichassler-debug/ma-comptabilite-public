@@ -26,6 +26,7 @@ function serveurEssai() {
   const actions = {
     choisir_dossier: ({ title }) => (/disque/.test(title) ? path.resolve('exemple/disque') : racine),
     choisir_pdfs: () => JSON.parse(lireSi('exemple/telecharges.json', '[]')).map((n) => path.resolve('exemple/telechargements', n)),
+    choisir_pieces: () => [`${racine}/Factures/Pro/2026/Orange/copie.pdf`, path.resolve('exemple/eau.pdf')],
     // La vraie sauvegarde est essayée en Rust.
     sauvegarder: ({ vers }) => { fs.mkdirSync(dedans(vers), { recursive: true }); fs.cpSync(`${racine}/Factures`, `${dedans(vers)}/Sauvegarde Factures`, { recursive: true }); return { copies: 1, deja: 0, echecs: [] }; },
     choisir_releve: () => path.resolve('exemple/a-importer.csv'),

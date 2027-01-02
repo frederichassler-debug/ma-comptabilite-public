@@ -7,6 +7,7 @@ import { activiteInitiale, appliquerActivite } from './activite.js';
 import { fiscalInitial, appliquerFiscal } from './fiscal.js';
 import { mailInitial, appliquerMail } from './mails.js';
 import { impressionInitiale, appliquerImpression } from './impression.js';
+import { proceduresInitiales, appliquerProcedure } from './procedures.js';
 
 export const COMPTES = [
   { id: 'ce-pro', nom: 'Caisse d’Épargne Pro', court: 'Caisse d’Épargne', role: 'compte principal', rythme: 'decade' },
@@ -19,7 +20,7 @@ export function etatInitial() {
     reglages: { racine: null, debutSuivi: '2026-01-01', rythmes: {} },
     numeros: {}, releves: [], operations: [], decisions: {}, regles: REGLES_DEPART.map((r) => ({ ...r })),
     reports: {}, recus: {}, alias: {}, classements: [], deplacements: [], laissees: {}, corrections: {}, natures: {}, liens: {}, refus: {}, jointes: {}, cartes: {}, cote: {},
-    activite: activiteInitiale(), fiscal: fiscalInitial(), mail: mailInitial(), impression: impressionInitiale(),
+    activite: activiteInitiale(), fiscal: fiscalInitial(), mail: mailInitial(), impression: impressionInitiale(), procedures: proceduresInitiales(),
   };
 }
 
@@ -34,6 +35,7 @@ export function appliquer(e, ev) {
   if (ev.type?.startsWith('fiscal-')) { appliquerFiscal(e.fiscal, ev); return e; }
   if (ev.type?.startsWith('mail-')) { appliquerMail(e.mail, ev); return e; }
   if (ev.type?.startsWith('impression-')) { appliquerImpression(e.impression, ev); return e; }
+  if (ev.type?.startsWith('procedure-')) { appliquerProcedure(e.procedures, ev); return e; }
   switch (ev.type) {
     case 'reglage': Object.assign(e.reglages, ev.valeurs); break;
     case 'rythme': e.reglages.rythmes = { ...e.reglages.rythmes, [ev.compte]: ev.rythme }; break;

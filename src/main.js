@@ -18,6 +18,7 @@ import { creerImpression } from './impression.js';
 import { creerOutils } from './outils.js';
 import { direDepense, proposerPieces } from './coeur/pieces.js';
 import { creerSeries } from './series.js';
+import { creerProcedures } from './procedures.js';
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -36,6 +37,7 @@ function aFaire() {
   const e = M.e, liste = [];
   const ajoute = (titre, texte, boutons, rub = 'Pro') => liste.push({ titre, texte, boutons, rub });
   for (const x of activite.aFaire()) ajoute(...x, 'Activité');
+  for (const x of procedures.aFaire()) ajoute(...x, 'Procédures');
   for (const x of courrier.aFaire()) ajoute(...x);
   if (!e.reglages.racine) {
     ajoute('Choisir votre dossier Comptabilité', 'C’est le dossier d’iCloud Drive qui contient « Factures » et « Banques ». Le programme n’y change rien sans votre accord.', [btn('Choisir le dossier', 'dossier', {}, true)]);
@@ -479,6 +481,14 @@ const activite = creerActivite({ M, noter, rendre: () => rendre(), dire: (t) => 
 
 const impots = creerImpots({ M, nomCompte, noter, rendre: () => rendre(), dire: (t) => dire(t), chercher2035, esc, btn, option: (v, t, choisi) => option(v, t, choisi), pluriel, aujourdhui });
 
+// ---------- Procédures ----------
+
+const procedures = creerProcedures({
+  M, api, noter, rendre: () => rendre(), dire: (t) => dire(t), aller: () => actions.onglet({ o: 'procedures' }), esc, btn, option: (v, t, choisi) => option(v, t, choisi), pluriel, aujourdhui,
+  // Une pièce rangée hors de Comptabilité s'ouvre dans le programme habituel de l'ordinateur.
+  ouvrir: (chemin) => actions[/^[\\/]/.test(chemin.split(M.e.reglages.racine)[1] ?? '') ? 'ouvrir' : 'dehors']({ chemin }),
+});
+
 // ---------- Mails ----------
 
 const outils = creerOutils({
@@ -618,7 +628,7 @@ const actions = {
   },
 };
 
-Object.assign(actions, activite.actions, impots.actions, courrier.actions, outils.actions, impression.actions, series.actions);
+Object.assign(actions, activite.actions, impots.actions, courrier.actions, outils.actions, impression.actions, series.actions, procedures.actions);
 /** Lit les dossiers, puis les boîtes mail si c'est l'heure. */
 const passage = async () => { await actualiser(); await mails.relever(); };
 
@@ -697,11 +707,11 @@ function rendre() {
   $('#jour').textContent = `${t[0].toUpperCase()}${t.slice(1)} ${dateFr(j)}`;
   afficherAvancement();
   $('#etat-gauche').innerHTML = `<span class="doux">Médecine libérale</span><span>Comptabilité professionnelle</span>`;
-  $('#onglets').innerHTML = [['accueil', 'Accueil'], ['pro', '<span class="carre" aria-hidden="true"></span>Pro'], ['activite', 'Activité'], ['impots', 'Impôts'], ['reglages', 'Réglages']].map(([k, n]) => `<button type="button" data-a="onglet" data-o="${k}"${V.onglet === k ? ' aria-current="page"' : ''}>${n}</button>`).join('');
+  $('#onglets').innerHTML = [['accueil', 'Accueil'], ['pro', '<span class="carre" aria-hidden="true"></span>Pro'], ['activite', 'Activité'], ['impots', 'Impôts'], ['procedures', 'Procédures'], ['reglages', 'Réglages']].map(([k, n]) => `<button type="button" data-a="onglet" data-o="${k}"${V.onglet === k ? ' aria-current="page"' : ''}>${n}</button>`).join('');
   // Pendant une saisie, seule la liste est redessinée pour ne pas perdre le curseur.
-  if (document.activeElement?.matches('#vue input:not([type=checkbox])') && $('#vue').dataset.vue === V.onglet) { redessinerListe(); return; }
+  if (document.activeElement?.matches('#vue input:not([type=checkbox]), #vue textarea') && $('#vue').dataset.vue === V.onglet) { redessinerListe(); return; }
   $('#vue').dataset.vue = V.onglet;
-  const html = { accueil, pro, activite: activite.vue, impots: impots.vue, reglages }[V.onglet]().replaceAll('« ', '«\u00a0').replaceAll(' »', '\u00a0»');
+  const html = { accueil, pro, activite: activite.vue, impots: impots.vue, procedures: procedures.vue, reglages }[V.onglet]().replaceAll('« ', '«\u00a0').replaceAll(' »', '\u00a0»');
   if (html !== vueAffichee) { $('#vue').innerHTML = html; vueAffichee = html; }
 }
 
